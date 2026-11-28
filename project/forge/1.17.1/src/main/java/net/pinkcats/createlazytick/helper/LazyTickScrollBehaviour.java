@@ -1,0 +1,116 @@
+package net.pinkcats.createlazytick.helper;
+
+import com.simibubi.create.foundation.tileEntity.SmartTileEntity;
+import com.simibubi.create.foundation.tileEntity.TileEntityBehaviour;
+import com.simibubi.create.foundation.tileEntity.behaviour.*;
+import com.simibubi.create.foundation.tileEntity.behaviour.scrollvalue.ScrollValueBehaviour;
+import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
+import net.pinkcats.createlazytick.CreateLazyTick;
+import net.pinkcats.createlazytick.Gui.mes;
+import net.pinkcats.createlazytick.Register.LazyTickItem;
+import net.pinkcats.createlazytick.bridge.Create.ISmartBlockEntityControl;
+import net.pinkcats.createlazytick.helper.tooltip.LazyTickTooltipWhiteList;
+import net.pinkcats.createlazytick.helper.util.LazyTickLogic;
+import net.pinkcats.createlazytick.manager.ForcedActiveManager;
+
+import java.util.List;
+//需要翻译文本
+public class LazyTickScrollBehaviour extends ScrollValueBehaviour {
+
+    public LazyTickScrollBehaviour(Component label, SmartTileEntity be) {
+        super(label, be, new InvisibleSlot());
+    }
+
+
+    @Deprecated
+    public static void addTo(SmartTileEntity be, List<TileEntityBehaviour> behaviours) {
+        // 1. Check safety
+        if (!(be instanceof ISmartBlockEntityControl control)) {
+            return;
+        }
+
+        LazyTickTooltipWhiteList whiteItem = LazyTickTooltipWhiteList.getByEntity(be);
+        if (whiteItem == null) {
+            return;
+        }
+
+        // 2. new ScrollBehaviour
+        LazyTickScrollBehaviour behaviour = new LazyTickScrollBehaviour(new net.minecraft.network.chat.TranslatableComponent("createlazytick.scroll.config"), be);
+
+        // 3. Set range (-100 ~ 100)
+        behaviour.between(-100, 100);
+
+        // 4.(Client-only) Judge item
+        if (CreateLazyTick.isClient()) {
+            // server side cannot reach here -> client-only class won't be loaded
+            ClientSetup.configureActiveCondition(behaviour);
+        }
+
+        // 5. Set callback (i:inputValue)
+        behaviour.withCallback(i -> {
+            if (i > 0) {
+                // 正数:动态调控 (Dynamic)(上限不断提高,直到动态调控的上限(动态调控上限为100%时则为配置项上限))
+                LazyTickLogic.switchMode(control, false, i);
+            } else if (i < 0) {
+                // 负数:强制调控 (Forced)(必须间隔多少时间才会运行一次原逻辑)
+                LazyTickLogic.switchMode(control, true, Math.abs(i));
+            } else {
+                // 0:强制活跃 (关闭优化)
+                LazyTickLogic.switchMode(control, true, 0);
+            }
+            LazyTickLogic.updateState(control);
+        });
+
+        // 6. Init ui renderer(value) (value of NBT/Memory -> UI)
+        int dynamicValue = control.createLazyTick$getDynamicValue();
+        int forcedValue = control.createLazyTick$getForcedValue();
+
+        if (dynamicValue > 0) {
+            behaviour.setValue(dynamicValue);
+        } else if (forcedValue > 0) {
+            behaviour.setValue(-forcedValue);
+        } else {
+            behaviour.setValue(0);
+        }
+
+        // 7. add to behaviour list
+        behaviours.add(behaviour);
+    }
+
+    // Prevent server from loading client class
+    // (加载大类时,小类如果未被使用则不加载(Java class lazy loading))
+    private static class ClientSetup {
+        static void configureActiveCondition(LazyTickScrollBehaviour behaviour) {
+            behaviour.onlyActiveWhen(() -> {
+                net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+                Player player = mc.player;
+                return player != null && player.getMainHandItem().getItem() == LazyTickItem.CLOCK.get();
+            });
+        }
+    }
+
+    // Create 0.4 uses native scroll values, not the later ValueSettings board.
+    // The active two-slider UI is CLT's LazyTickScrollerMenu/Screen.
+
+    @Override
+    public boolean testHit(Vec3 hit) {
+        if (!isActive()) return false;
+        Vec3 localHit = hit.subtract(Vec3.atLowerCornerOf(tileEntity.getBlockPos()));
+        boolean insideBlock = localHit.x >= 0 && localHit.x <= 1 &&
+                localHit.y >= 0 && localHit.y <= 1 &&
+                localHit.z >= 0 && localHit.z <= 1;
+        if (!insideBlock) return false;
+        return localHit.y >= 0.5;
+    }
+
+    // make value box disappear
+    private static class InvisibleSlot extends ValueBoxTransform.Sided {
+        @Override protected Vec3 getSouthLocation() { return Vec3.ZERO; }
+        @Override protected boolean isSideActive(BlockState s, Direction d) { return true; }
+        @Override public float getScale() { return 0f; }
+    }
+}
