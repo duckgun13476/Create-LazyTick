@@ -46,21 +46,21 @@ public final class ClockModeFeedback {
                 color = ChatFormatting.RED;
             }
         } else {
-            return List.of(Component.translatable("createlazytick.mode.unknown")
+            return List.of(ClockText.translatable("createlazytick.mode.unknown")
                     .withStyle(ChatFormatting.DARK_RED));
         }
 
-        MutableComponent mode = Component.translatable(modeKey).withStyle(color);
+        MutableComponent mode = ClockText.translatable(modeKey).withStyle(color);
         if (forced) {
             mode.withStyle(style -> style.withBold(true));
         }
 
         int interval = TickIntervalMath.percentage(maxTick, percentage);
-        MutableComponent extra = Component.translatable(
+        MutableComponent extra = ClockText.translatable(
                 forced ? "createlazytick.tooltip.extra.fixed" : "createlazytick.tooltip.extra.dynamic",
                 percentage,
                 interval + "t"
         ).withStyle(ChatFormatting.GRAY);
-        return List.of(mode, Component.literal(" ").append(extra));
+        return List.of(mode, ClockText.literal(" ").append(extra));
     }
 }
