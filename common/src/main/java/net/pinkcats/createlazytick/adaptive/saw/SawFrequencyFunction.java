@@ -30,16 +30,22 @@ public final class SawFrequencyFunction {
     public static State onRetryFailure(State state, int maxInterval) {
         int current = clamp(state.fallbackInterval(), 1, maxInterval);
         int next = TickIntervalMath.growByTenPercent(current, maxInterval);
+        if (next == state.fallbackInterval())
+            return state;
         return new State(next, state.lastSuccessTick(), state.learnedPeriod());
     }
 
     public static State onOutputSuccess(State state, long gameTick, int maxInterval) {
+        return new State(1, gameTick, observedPeriod(state, gameTick, maxInterval));
+    }
+
+    private static int observedPeriod(State state, long gameTick, int maxInterval) {
         int period = state.learnedPeriod();
         if (state.lastSuccessTick() != NO_SUCCESS && gameTick > state.lastSuccessTick()) {
             int observed = clampLong(gameTick - state.lastSuccessTick(), 1, maxInterval);
             period = period <= 0 ? observed : clampLong(((long) period * 3 + observed) / 4, 1, maxInterval);
         }
-        return new State(1, gameTick, period);
+        return period;
     }
 
     /**
@@ -47,8 +53,7 @@ public final class SawFrequencyFunction {
      * release must use separate {@link State} instances: their cadences are independent.
      */
     public static State onInputArrival(State state, long gameTick, int maxInterval, int currentInterval) {
-        State observed = onOutputSuccess(state, gameTick, maxInterval);
-        return new State(reduceAfterInput(currentInterval), observed.lastSuccessTick(), observed.learnedPeriod());
+        return new State(reduceAfterInput(currentInterval), gameTick, observedPeriod(state, gameTick, maxInterval));
     }
 
     /**

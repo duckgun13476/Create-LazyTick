@@ -36,6 +36,7 @@ tasks.named('check').configure {
     dependsOn('verifyCommonLayout')
     dependsOn('verifyTickIntervalMath')
     dependsOn('verifyEntryList')
+    dependsOn('verifySawFrequency')
 }
 
 // Compile only the dependency-closed arithmetic cluster, not the MC-dependent common fragment.
@@ -44,6 +45,7 @@ tasks.register('compileTickIntervalMath', JavaCompile) {
     source = files(
             'src/main/java/net/pinkcats/createlazytick/helper/TickIntervalMath.java',
             'src/main/java/net/pinkcats/createlazytick/adaptive/saw/SawFrequencyFunction.java',
+            'src/test/java/net/pinkcats/createlazytick/SawFrequencyRegression.java',
             'src/test/java/net/pinkcats/createlazytick/TickIntervalMathRegression.java')
     classpath = files()
     destinationDirectory = tickMathClasses
@@ -57,6 +59,14 @@ tasks.register('verifyTickIntervalMath', JavaExec) {
     dependsOn('compileTickIntervalMath')
     classpath = files(tickMathClasses)
     mainClass = 'net.pinkcats.createlazytick.TickIntervalMathRegression'
+}
+
+tasks.register('verifySawFrequency', JavaExec) {
+    group = 'verification'
+    description = 'Checks saw state reuse and value equivalence against the original frequency formulas.'
+    dependsOn('compileTickIntervalMath')
+    classpath = files(tickMathClasses)
+    mainClass = 'net.pinkcats.createlazytick.SawFrequencyRegression'
 }
 
 def entryListClasses = layout.buildDirectory.dir('classes/entryListRegression')
