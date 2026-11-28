@@ -1,6 +1,7 @@
 // CSC-style root orchestration. This script never reads credentials; individual
 // publish tasks retain their loader-specific upload configuration.
 def cltPublishableProjects = [
+        ':forge-1.17.1',
         ':forge-1.18.2',
         ':forge-1.19.2',
         ':forge-1.20.1-0.5.1',
