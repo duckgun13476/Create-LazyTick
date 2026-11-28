@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_21",
   "refmap": "createlazytick.refmap.json",
   "mixins": [
+    "compat.createphantom.AirCourierBeltHooksInvoker",
     "compat.createenchantment.OpenEndedPipeMixin",
     "Create.SmartBlockEntityControlMixin",
     "Create.ScrollOptionBehaviourGuardMixin",

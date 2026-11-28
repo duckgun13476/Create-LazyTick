@@ -16,6 +16,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.pinkcats.createlazytick.bridge.Create.ISmartBlockEntityControl;
 import net.pinkcats.createlazytick.config.ServerConfig;
+import net.pinkcats.createlazytick.compat.createphantom.PhantomBeltCompat;
 import net.pinkcats.createlazytick.bridge.BeltEum;
 import net.pinkcats.createlazytick.helper.util.LazyTickLogic;
 import org.spongepowered.asm.mixin.Mixin;
@@ -261,6 +262,12 @@ public class BeltTickMixin {
             }
 
             // Belt Funnels
+            // Phantom wraps this stage in Create's original loop, which our lazy loop replaces.
+            if (PhantomBeltCompat.tryLaunch(belt, currentItem, nextOffset)) {
+                iterator.remove();
+                belt.notifyUpdate();
+                continue;
+            }
             if (BeltFunnelInteractionHandler.checkForFunnels(OrginalBeltInventory, currentItem, nextOffset)) {
                 //System.out.println("Funnels");
                 continue;
