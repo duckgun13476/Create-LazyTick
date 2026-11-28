@@ -1,6 +1,7 @@
 // CSC-style root orchestration. This script never reads credentials; individual
 // publish tasks retain their loader-specific upload configuration.
 def cltPublishableProjects = [
+        ':forge-1.18.2',
         ':forge-1.19.2',
         ':forge-1.20.1-0.5.1',
         ':forge-1.20.1-6.0.x',
@@ -9,13 +10,13 @@ def cltPublishableProjects = [
 ]
 
 gradle.projectsEvaluated {
-    // Verify all five distributable jars before the first platform upload.
+    // Verify every distributable jar before the first platform upload.
     cltPublishableProjects.each { targetPath ->
         project(targetPath).tasks.named('allworkPublishAll').configure {
             dependsOn rootProject.tasks.named('packageAllVersions')
         }
     }
-    // The Fabric child runs in its own Loom build; finish the four in-process
+    // The Fabric child runs in its own Loom build; finish the five in-process
     // publishers before its proxy launches that separate Gradle invocation.
     project(':fabric-1.20.1').tasks.named('allworkPublishAll').configure {
         cltPublishableProjects.findAll { it != ':fabric-1.20.1' }.each { targetPath ->
