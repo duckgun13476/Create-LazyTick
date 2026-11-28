@@ -23,12 +23,54 @@ def cltPublishingRepositoryRootDir = cltResolvePublishingRepositoryRoot()
 
 ext.cltReadPublishingProperties = {
     def propertiesFile = new File(cltPublishingRepositoryRootDir, 'api.properties')
-    if (!propertiesFile.exists()) {
-        return null
-    }
-
     def properties = new Properties()
-    properties.load(new FileInputStream(propertiesFile))
+    if (propertiesFile.exists()) {
+        propertiesFile.withInputStream { properties.load(it) }
+    }
+    // Only publishing accesses Vault; ordinary builds need no NAS identity.
+    def publishingTasks = ['publishallversions', 'allworkpublishallversions', 'publishall', 'allworkpublishall',
+            'publishcurseforge', 'publishmods', 'publishmodrinth', 'publishinfo',
+            'allworkpublishinfo', 'publishinfoallversions', 'allworkpublishinfoallversions',
+            'checkpublishremotestatus', 'checkpublishremotestatusallversions',
+            'checkcurseforgepublishstatus', 'checkmodrinthpublishstatus'] as Set
+    boolean needsVault = gradle.startParameter.taskNames.any {
+        def parts = it.tokenize(':')
+        !parts.isEmpty() && publishingTasks.contains(parts.last().toLowerCase(Locale.ROOT))
+    }
+    if (needsVault) {
+        if (gradle.startParameter.isConfigurationCacheRequested()) {
+            throw new GradleException('CLT publishing requires --no-configuration-cache to avoid persisting credentials')
+        }
+        def extras = rootProject.extensions.extraProperties
+        if (!extras.has('cltVaultPublishingCredentials')) {
+            File reader = new File(cltPublishingRepositoryRootDir, 'tools/clt-vault-read.py')
+            Process process
+            try {
+                process = new ProcessBuilder('ssh', '-T', '-o', 'BatchMode=yes',
+                        '-o', 'ConnectTimeout=8', 'synology-nas', 'python3', '-')
+                        .redirectError(ProcessBuilder.Redirect.DISCARD).start()
+                process.outputStream.withCloseable { it.write(reader.bytes) }
+                if (!process.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)) {
+                    process.destroyForcibly()
+                    throw new GradleException('CLT Vault credential retrieval timed out')
+                }
+                if (process.exitValue() != 0) throw new GradleException('CLT Vault credential retrieval failed')
+                def data = new JsonSlurper().parseText(process.inputStream.getText('UTF-8'))
+                if (!(data instanceof Map) || !(data.cf instanceof String) || !data.cf.trim() ||
+                        !(data.mr instanceof String) || !data.mr.trim()) {
+                    throw new GradleException('CLT Vault credentials are missing or invalid')
+                }
+                extras.set('cltVaultPublishingCredentials', [cf: data.cf, mr: data.mr])
+            } catch (GradleException e) {
+                throw e
+            } catch (Exception ignored) {
+                throw new GradleException('CLT Vault credential retrieval failed')
+            }
+        }
+        def credentials = extras.get('cltVaultPublishingCredentials')
+        properties.setProperty('CF_TOKEN', credentials.cf)
+        properties.setProperty('MODRINTH_TOKEN', credentials.mr)
+    }
     return properties
 }
 

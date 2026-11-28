@@ -1,3 +1,10 @@
+#### v2.7.34-release
+
+- Fix Create Phantom couriers dropping as items instead of taking off from belts on NeoForge 1.21.1.
+- Reduce unnecessary state allocations in saw adaptive scheduling without changing its timing.
+
+---
+
 #### v2.7.33-release
 
 - Fix Deployer caching accepting incorrect sequenced assembly ingredients (#47). Thanks to @osyrisrblx for the fix (#48).

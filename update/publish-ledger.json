@@ -504,6 +504,76 @@
             "source": "direct-curseforge-upload",
             "confirmedAt": "2026-10-29T11:07:55+11:00",
             "fileId": 9357890
+        },
+        {
+            "platform": "curseforge",
+            "projectId": "1409401",
+            "minecraftVersion": "1.19.2",
+            "loader": "forge",
+            "versionId": "1.19.2-2.7.34-0.5.1.i",
+            "displayName": "CLT_v2.7.34_for_Create_v0.5.1.i",
+            "artifactFileName": "CreateLazyTick-2.7.34-0.5.1.i-forge-1.19.2.jar",
+            "artifactSha256": "c10dab40f30252f8388c2f0c97805b3f2a4bd1a7952bd14c39e634759a8e445e",
+            "status": "success",
+            "source": "direct-curseforge-upload",
+            "confirmedAt": "2026-11-28T23:18:27+11:00",
+            "fileId": 9867884
+        },
+        {
+            "platform": "curseforge",
+            "projectId": "1409401",
+            "minecraftVersion": "1.20.1",
+            "loader": "forge",
+            "versionId": "1.20.1-2.7.34-0.5.1.j",
+            "displayName": "CLT_v2.7.34_for_Create_v0.5.1.j",
+            "artifactFileName": "CreateLazyTick-2.7.34-0.5.1.j-forge-1.20.1.jar",
+            "artifactSha256": "c1376a4a5774a3bed2da8dd45dd9bbdd56b78f66981d7838546276bcd11f6acc",
+            "status": "success",
+            "source": "direct-curseforge-upload",
+            "confirmedAt": "2026-11-28T23:18:32+11:00",
+            "fileId": 9867886
+        },
+        {
+            "platform": "curseforge",
+            "projectId": "1409401",
+            "minecraftVersion": "1.20.1",
+            "loader": "forge",
+            "versionId": "1.20.1-2.7.34-6.0.x",
+            "displayName": "CLT_v2.7.34_for_Create_v6.0.x",
+            "artifactFileName": "CreateLazyTick-2.7.34-6.0.x-forge-1.20.1.jar",
+            "artifactSha256": "af826764a737dfacfcd23795134c4f53a69d1132c765c31575920d88f7c1880b",
+            "status": "success",
+            "source": "direct-curseforge-upload",
+            "confirmedAt": "2026-11-28T23:18:37+11:00",
+            "fileId": 9867887
+        },
+        {
+            "platform": "curseforge",
+            "projectId": "1409401",
+            "minecraftVersion": "1.21.1",
+            "loader": "neoforge",
+            "versionId": "1.21.1-2.7.34-6.0.10",
+            "displayName": "CLT_v2.7.34_for_Create_v6.0.10",
+            "artifactFileName": "CreateLazyTick-2.7.34-6.0.10-neoforge-1.21.1.jar",
+            "artifactSha256": "756242e4c3906101eac54435c34468819ff434dc2d62ef8355206524366ddfad",
+            "status": "success",
+            "source": "direct-curseforge-upload",
+            "confirmedAt": "2026-11-28T23:18:41+11:00",
+            "fileId": 9867889
+        },
+        {
+            "platform": "curseforge",
+            "projectId": "1409401",
+            "minecraftVersion": "1.20.1",
+            "loader": "fabric",
+            "versionId": "1.20.1-2.7.34-6.0.8.1-fabric",
+            "displayName": "CLT_v2.7.34_for_Create_v6.0.8.1_Fabric",
+            "artifactFileName": "CreateLazyTick-2.7.34-6.0.8.1-fabric-1.20.1.jar",
+            "artifactSha256": "59b1a77e7b2a5ad351eea00473dce4fdd27a9e7d999120271e62ab2c8050aaf5",
+            "status": "success",
+            "source": "direct-curseforge-upload",
+            "confirmedAt": "2026-11-28T23:18:58+11:00",
+            "fileId": 9867897
         }
     ]
 }
