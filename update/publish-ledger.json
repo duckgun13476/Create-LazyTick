@@ -588,6 +588,20 @@
             "source": "direct-curseforge-upload",
             "confirmedAt": "2026-11-29T01:02:15+11:00",
             "fileId": 9869982
+        },
+        {
+            "platform": "curseforge",
+            "projectId": "1409401",
+            "minecraftVersion": "1.17.1",
+            "loader": "forge",
+            "versionId": "1.17.1-2.7.34-0.4",
+            "displayName": "CLT_v2.7.34_for_Create_v0.4",
+            "artifactFileName": "CreateLazyTick-2.7.34-0.4-forge-1.17.1.jar",
+            "artifactSha256": "a125dd5b69fee1a0abf0dd6027254e3df21b70c2f710d6c17df17c44dda23f5b",
+            "status": "success",
+            "source": "direct-curseforge-upload",
+            "confirmedAt": "2026-11-29T10:55:35+11:00",
+            "fileId": 9880203
         }
     ]
 }
