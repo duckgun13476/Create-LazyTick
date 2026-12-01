@@ -151,6 +151,11 @@ public abstract class SmartBlockEntityControlMixin extends BlockEntity implement
             this.lazyTick$forcedValue = -1;
         }
 
+        if (this.lazytick$isDefaultState()) {
+            this.lazytick$ownerUUID = Util.NIL_UUID;
+            this.lazytick$ownerName = "";
+        }
+
         // [关键新增] 读取数值
         if (tag.contains("cltCurrentInterval")) {
             this.createLazyTick$CurrentDelayTick = tag.getInt("cltCurrentInterval");

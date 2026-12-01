@@ -78,6 +78,11 @@ public class LazyTickSavedStat extends SavedData {
     }
 
     // 获取完整映射表
+    boolean isRegisteredTo(BlockPos pos, java.util.UUID owner) {
+        LazyTickStatCache entry = forcedMachines.get(pos);
+        return entry != null && owner.equals(entry.getOwnerUUID());
+    }
+
     public Map<BlockPos, LazyTickStatCache> getMachinesMap() {
         return new HashMap<>(forcedMachines);  // 返回副本防并发
     }

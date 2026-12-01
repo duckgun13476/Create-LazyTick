@@ -156,9 +156,11 @@ public class ForcedActiveManager {
         }
 
         // 3. 数量限制 (N)
-        // 允许修改自己名下的机器(后续需改为uuid校验)
-        if (blockEntity instanceof ISmartBlockEntityControl control) {
-            if (control.createLazyTick$getOwnerUUID().equals(playerUUID)) {
+        // Only an existing quota entry can be adjusted without consuming a new slot.
+        if (blockEntity instanceof ISmartBlockEntityControl control && !control.lazytick$isDefaultState()) {
+            if (control.createLazyTick$getOwnerUUID().equals(playerUUID)
+                    && blockEntity.getLevel() == level
+                    && LazyTickSavedStat.get(level).isRegisteredTo(blockEntity.getBlockPos(), playerUUID)) {
                 String currentName = player.getName().getString();
                 // 玩家改名后修改机器时,显示名自动跟随UUID更新
                 if (!control.createLazyTick$getOwnerName().equals(currentName)) {

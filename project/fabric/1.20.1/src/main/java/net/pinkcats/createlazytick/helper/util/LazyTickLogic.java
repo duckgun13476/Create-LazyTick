@@ -89,6 +89,8 @@ public class LazyTickLogic {
             if (dyn == 100) {
                 // 默认模式 -> 移除监视
                 ForcedActiveManager.unregister(level, pos);
+                control.createLazyTick$setOwnerUUID(net.minecraft.Util.NIL_UUID);
+                control.createLazyTick$setOwnerName("");
                 control.createLazyTick$setCurrentSuperTick(1);
             } else {
                 // 动态限制模式 (1% ~ 99%)
