@@ -79,7 +79,7 @@ public final class Channel {
     public static synchronized void ensurePacketsRegistered() {
         if (packetsRegistered) return;
         ServerPlayNetworking.registerGlobalReceiver(DATA_TO_SERVER, (server, player, handler, buf, responseSender) -> {
-            new DataPacket(buf); // Preserve the existing server-side no-op for this packet type.
+            // This legacy channel has no server action. Ignore the payload without decoding it.
         });
         ServerPlayNetworking.registerGlobalReceiver(ACTION_TO_SERVER, (server, player, handler, buf, responseSender) -> {
             MenuActionPacket packet = new MenuActionPacket(buf);

@@ -54,7 +54,7 @@ public abstract class SpoutRecipeMixin {
     }
 
     @Inject(method = "getRequiredAmountForItem", at = @At("HEAD"), cancellable = true)
-    private static void createLazyTick$checkAmountCache(Level world, ItemStack stack, FluidStack availableFluid, CallbackInfoReturnable<Integer> cir) {
+    private static void createLazyTick$checkAmountCache(Level world, ItemStack stack, FluidStack availableFluid, CallbackInfoReturnable<Long> cir) {
 
         if (createLazyTick$NotEnable()) return;
 
@@ -63,7 +63,7 @@ public abstract class SpoutRecipeMixin {
 
         // Acquire cache.
         SpoutCacheKey key = new SpoutCacheKey(stack.getItem(), availableFluid.getFluid());
-        Integer cached = AMOUNT_CACHE.get(key);
+        Long cached = AMOUNT_CACHE.get(key);
         if (cached != null) {
             cir.setReturnValue(cached);
             cir.cancel();
@@ -72,7 +72,7 @@ public abstract class SpoutRecipeMixin {
 
 
     @Inject(method = "getRequiredAmountForItem", at = @At("RETURN"))
-    private static void createLazyTick$captureAmountCache(Level world, ItemStack stack, FluidStack availableFluid, CallbackInfoReturnable<Integer> cir) {
+    private static void createLazyTick$captureAmountCache(Level world, ItemStack stack, FluidStack availableFluid, CallbackInfoReturnable<Long> cir) {
 
         if (createLazyTick$NotEnable()) return;
 

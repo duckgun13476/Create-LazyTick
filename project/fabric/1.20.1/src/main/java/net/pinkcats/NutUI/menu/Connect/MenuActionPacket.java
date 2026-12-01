@@ -8,7 +8,7 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.pinkcats.NutUI.menu.NutKineticMenu;
-import net.pinkcats.NutUI.menu.extensions.NutMenuExtensionRegistry;
+import io.netty.handler.codec.DecoderException;
 
 import java.util.Collections;
 import java.util.HashMap;
@@ -26,11 +26,12 @@ public class MenuActionPacket {
     }
 
     public MenuActionPacket(FriendlyByteBuf buf) {
-        this.action = buf.readUtf(32767);
+        this.action = buf.readUtf(64);
         int size = buf.readInt();
+        if (size < 0 || size > 16) throw new DecoderException("Invalid menu action field count");
         Map<String, String> readVariables = new HashMap<>(size);
         for (int i = 0; i < size; i++) {
-            readVariables.put(buf.readUtf(32767), buf.readUtf(32767));
+            readVariables.put(buf.readUtf(64), buf.readUtf(256));
         }
         this.variables = readVariables;
     }
@@ -45,27 +46,21 @@ public class MenuActionPacket {
     }
 
     public void handle(ServerPlayer sender) {
-        Map<String, Object> decodedVariables = decodeVariables(variables);
-        NutKineticMenu.NutItemMenu menu = resolveTargetMenu(sender, decodedVariables);
-        if (menu == null) {
+        if (!(sender.containerMenu instanceof NutKineticMenu.NutItemMenu menu) || !menu.stillValid(sender)) return;
+        if (!"clt_scroller_set".equals(action) && !"set_key".equals(action)) return;
+        Map<String, Object> decodedVariables;
+        try {
+            decodedVariables = decodeVariables(variables);
+        } catch (com.google.gson.JsonParseException invalid) {
+            return;
+        }
+        if (decodedVariables == null) return;
+        if ("clt_scroller_set".equals(action) && (!menu.getMenuId().equals(readMenuId(decodedVariables.get("menu_id")))
+                || !menu.getPos().equals(readBlockPos(decodedVariables)))) {
             return;
         }
         menu.handleClientAction(sender, action, decodedVariables);
         Channel.syncMenuDataToPlayer(sender, Channel.currentDimensionId(sender), menu.buildAutoSyncVariables());
-    }
-
-    private static NutKineticMenu.NutItemMenu resolveTargetMenu(ServerPlayer sender, Map<String, Object> variables) {
-        if (sender.containerMenu instanceof NutKineticMenu.NutItemMenu openMenu) {
-            return openMenu;
-        }
-
-        ResourceLocation menuId = readMenuId(variables.get("menu_id"));
-        BlockPos pos = readBlockPos(variables);
-        if (menuId == null || pos == null) {
-            return null;
-        }
-
-        return NutMenuExtensionRegistry.createMenu(sender.getInventory(), sender.containerMenu.containerId, sender, pos, menuId);
     }
 
     private static ResourceLocation readMenuId(Object value) {
@@ -117,6 +112,7 @@ public class MenuActionPacket {
         Map<String, Object> out = new HashMap<>(source.size());
         for (Map.Entry<String, String> entry : source.entrySet()) {
             JsonElement element = JsonParser.parseString(entry.getValue());
+            if (!element.isJsonPrimitive()) return null;
             out.put(entry.getKey(), GSON.fromJson(element, Object.class));
         }
         return out;

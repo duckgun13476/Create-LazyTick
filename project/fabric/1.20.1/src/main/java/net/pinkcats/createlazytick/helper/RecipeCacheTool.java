@@ -33,9 +33,9 @@ public class RecipeCacheTool {
     });
 
 
-    public static final Map<SpoutCacheKey, Integer> AMOUNT_CACHE = Collections.synchronizedMap(new LinkedHashMap<>() {
+    public static final Map<SpoutCacheKey, Long> AMOUNT_CACHE = Collections.synchronizedMap(new LinkedHashMap<>() {
         @Override
-        protected boolean removeEldestEntry(Map.Entry<SpoutCacheKey, Integer> eldest) {
+        protected boolean removeEldestEntry(Map.Entry<SpoutCacheKey, Long> eldest) {
             return size() > ServerConfig.getSpoutCacheMax();
         }
     });

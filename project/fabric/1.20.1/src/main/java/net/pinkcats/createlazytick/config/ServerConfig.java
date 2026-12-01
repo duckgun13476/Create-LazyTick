@@ -85,7 +85,7 @@ public class ServerConfig {
                 .comment("")
                 .comment("--------------------------------------------------------------------------")
                 .comment("""
-                        Delay time (in seconds) for global cache to start recording again after a server reload.
+                        Delay in server ticks before the global cache starts recording again after a reload (20 ticks per second at normal speed).
                         This setting prevents abnormal recipes from being recorded in the global cache due to unstable recipes after a reload.
                         Warning: A lower value carries higher risks. Please consider carefully before changing this setting.""")
                 .defineInRange("global_cache_record_delay", 40, 20, 600);

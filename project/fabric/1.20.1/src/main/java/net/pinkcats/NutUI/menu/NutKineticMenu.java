@@ -115,7 +115,10 @@ public class NutKineticMenu {
             switch (key) {
                 case "count" -> this.count = asInt(value, this.count);
                 case "lessThan" -> this.lessThan = asBoolean(value, this.lessThan);
-                default -> customServerVariables.put(key, value);
+                default -> {
+                    if (customServerVariables.size() < 16 || customServerVariables.containsKey(key))
+                        customServerVariables.put(key, value);
+                }
             }
         }
 

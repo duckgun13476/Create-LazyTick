@@ -5,6 +5,10 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+import net.pinkcats.createlazytick.Register.LazyTickItem;
+import net.pinkcats.createlazytick.helper.LazyTickScrollerOpenHelper;
 import net.pinkcats.NutUI.menu.NutKineticMenu;
 import net.pinkcats.createlazytick.bridge.Create.ISmartBlockEntityControl;
 import net.pinkcats.createlazytick.helper.util.LazyTickLogic;
@@ -19,10 +23,25 @@ import java.util.Map;
 public class LazyTickScrollerMenu extends NutKineticMenu.NutItemMenu {
     private int uiPercent = 100;
     private boolean uiForced = false;
+    private final Level openingLevel;
+    private final BlockEntity openingTarget;
 
     public LazyTickScrollerMenu(Inventory inventory, int containerId, BlockPos pos, ResourceLocation menuId) {
         super(inventory, containerId, pos, menuId);
+        openingLevel = inventory.player.level();
+        openingTarget = openingLevel.hasChunkAt(pos) ? openingLevel.getBlockEntity(pos) : null;
         syncFromBlockEntity(inventory);
+    }
+
+    @Override
+    public boolean stillValid(Player player) {
+        BlockPos pos = getPos();
+        return !player.isRemoved() && player.level() == openingLevel
+                && player.distanceToSqr(pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5) <= 64
+                && player.getMainHandItem().is(LazyTickItem.CLOCK.get())
+                && openingTarget instanceof ISmartBlockEntityControl && !openingTarget.isRemoved()
+                && openingLevel.hasChunkAt(pos) && openingLevel.getBlockEntity(pos) == openingTarget
+                && LazyTickScrollerOpenHelper.isLazyTickScrollerTarget(openingTarget.getBlockState().getBlock());
     }
 
     @Override
