@@ -1,0 +1,115 @@
+import net.fabricmc.loom.LoomGradlePlugin
+
+buildscript {
+    repositories {
+        maven { url = 'https://plugins.gradle.org/m2/' }
+        maven { url = 'https://maven.fabricmc.net/' }
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'net.fabricmc:fabric-loom:1.10.5'
+    }
+}
+
+apply plugin: 'idea'
+apply plugin: LoomGradlePlugin
+apply plugin: 'me.modmuss50.mod-publish-plugin'
+apply from: file('../../../gradle/clt-property-loader.gradle')
+
+group = mod_group_id
+ext.fabricReleaseVersion = clt_release_version
+ext.mod_version = "${fabricReleaseVersion}-${mod_create_compat_version}"
+version = mod_version
+base.archivesName = 'CreateLazyTick-fabric-1.19.2'
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://maven.fabricmc.net/' }
+    maven { url = 'https://maven.parchmentmc.org/' }
+    maven { url = 'https://mvn.devos.one/releases/' }
+    maven { url = 'https://mvn.devos.one/snapshots/' }
+    maven { url = 'https://maven.createmod.net/' }
+    maven { url = 'https://maven.tterrag.com/' }
+    maven { url = 'https://maven.terraformersmc.com/' }
+    maven { url = 'https://maven.jamieswhiteshirt.com/libs-release' }
+    maven { url = 'https://api.modrinth.com/maven' }
+    maven { url = 'https://raw.githubusercontent.com/Fuzss/modresources/main/maven' }
+    maven { url = 'https://modmaven.dev/' }
+    maven {
+        url = 'https://jitpack.io/'
+        content { includeGroupAndSubgroups('com.github') }
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${minecraft_version}"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${fabric_loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
+    modImplementation "com.simibubi.create:create-fabric-1.19.2:${create_fabric_version}"
+}
+
+apply from: file('../../../gradle/clt-common.gradle')
+
+loom {
+    mixin.defaultRefmapName = 'createlazytick.refmap.json'
+    runs {
+        client { client(); runDir = 'run/client' }
+        server { server(); runDir = 'run/server' }
+    }
+}
+
+processResources {
+    inputs.property 'mod_version', fabricReleaseVersion
+    inputs.property 'create_fabric_version', create_fabric_version
+    filesMatching('fabric.mod.json') {
+        expand(mod_version: fabricReleaseVersion, create_fabric_version: create_fabric_version)
+    }
+}
+
+tasks.named('remapJar') {
+    archiveFileName = "CreateLazyTick-${fabricReleaseVersion}-${mod_create_compat_version}-fabric-1.19.2.jar"
+}
+
+ext.clt_publish_artifact_task_name = 'remapJar'
+ext.clt_publish_loader_id = 'fabric'
+ext.clt_publish_curseforge_loaders = ['fabric']
+ext.clt_publish_modrinth_loaders = ['fabric']
+ext.clt_publish_required_dependencies = ['create-fabric', 'fabric-api']
+ext.clt_publish_display_suffix = 'Fabric'
+ext.clt_publish_version_suffix = 'fabric'
+ext.clt_publish_changelog_release_id = "v${fabricReleaseVersion}-release"
+
+apply from: file('../../../gradle/clt-publishing-common.gradle')
+apply from: file('../../../gradle/clt-fabric-mixin-verification.gradle')
+
+tasks.register('verifyFabricRelease') {
+    group = 'verification'
+    description = 'Validates Fabric 1.19.2 release metadata and the packaged artifact.'
+    dependsOn 'verifyPublishArtifact'
+    doLast {
+        new java.util.zip.ZipFile(cltVerifyPublishArtifactFile()).withCloseable { zip ->
+            def metadataEntry = zip.getEntry('fabric.mod.json')
+            if (metadataEntry == null) throw new GradleException('Fabric jar has no fabric.mod.json')
+            def metadata = new groovy.json.JsonSlurper().parse(zip.getInputStream(metadataEntry))
+            if (metadata.id != mod_id || metadata.version != fabricReleaseVersion
+                    || metadata.depends?.minecraft != '1.19.2'
+                    || metadata.depends?.create != "${create_fabric_version}") {
+                throw new GradleException('Fabric 1.19.2 jar metadata does not match the target')
+            }
+        }
+        println "Verified Fabric 1.19.2 artifact for Create ${create_fabric_version}"
+    }
+}
+
+tasks.named('publishCurseForge') { dependsOn 'verifyFabricRelease' }
+tasks.matching { it.name in ['publishMods', 'publishModrinth'] }.configureEach {
+    dependsOn 'verifyFabricRelease'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)

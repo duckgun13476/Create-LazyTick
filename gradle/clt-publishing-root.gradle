@@ -7,6 +7,7 @@ def cltPublishableProjects = [
         ':forge-1.20.1-0.5.1',
         ':forge-1.20.1-6.0.x',
         ':neoforge-1.21.1',
+        ':fabric-1.19.2',
         ':fabric-1.20.1'
 ]
 
@@ -17,12 +18,19 @@ gradle.projectsEvaluated {
             dependsOn rootProject.tasks.named('packageAllVersions')
         }
     }
-    // The Fabric child runs in its own Loom build; finish the five in-process
-    // publishers before its proxy launches that separate Gradle invocation.
-    project(':fabric-1.20.1').tasks.named('allworkPublishAll').configure {
-        cltPublishableProjects.findAll { it != ':fabric-1.20.1' }.each { targetPath ->
-            mustRunAfter project(targetPath).tasks.named('allworkPublishAll')
+    // Each Fabric child runs in its own Loom build. Finish the Forge/NeoForge
+    // publishers before launching those separate Gradle invocations, then keep
+    // the two Fabric publishers ordered by Minecraft version.
+    List<String> fabricProjects = [':fabric-1.19.2', ':fabric-1.20.1']
+    fabricProjects.each { fabricProjectPath ->
+        project(fabricProjectPath).tasks.named('allworkPublishAll').configure {
+            cltPublishableProjects.findAll { !fabricProjects.contains(it) }.each { targetPath ->
+                mustRunAfter project(targetPath).tasks.named('allworkPublishAll')
+            }
         }
+    }
+    project(':fabric-1.20.1').tasks.named('allworkPublishAll').configure {
+        mustRunAfter project(':fabric-1.19.2').tasks.named('allworkPublishAll')
     }
     Task previousCurseForgeTask = null
     Task previousModrinthTask = null

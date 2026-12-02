@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "key": {
+    "A": { "item": "create:cuckoo_clock" },
+    "B": { "item": "create:precision_mechanism" }
+  },
+  "pattern": [
+    " A ",
+    " B "
+  ],
+  "result": {
+    "count": 1,
+    "item": "createlazytick:clock"
+  }
+}
