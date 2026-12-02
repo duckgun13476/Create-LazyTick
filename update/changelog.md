@@ -1,3 +1,11 @@
+#### v2.7.35-release
+
+- Add Fabric 1.19.2 support.
+- Fix incorrect cached Spout fill amounts on Fabric (#50), and validate Lazy Tick Clock settings on the server.
+- Reduce chute polling of empty chests, barrels, and placed Sophisticated Backpacks without slowing continuous transfers.
+
+---
+
 #### v2.7.34-release
 
 - Fix Create Phantom couriers dropping as items instead of taking off from belts on NeoForge 1.21.1.
