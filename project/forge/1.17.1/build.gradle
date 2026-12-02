@@ -187,11 +187,6 @@ legacyForge {
             programArguments.addAll("--mod", mod_id as String, "--all", "--output", file("src/generated/resources/").getAbsolutePath(), "--existing", file("src/main/resources").getAbsolutePath())
         }
 
-        gameTestServer {
-            type = "gameTestServer"
-
-            gameDirectory = project.file('run/gametest')
-        }
     }
 }
 
