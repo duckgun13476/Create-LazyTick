@@ -1,5 +1,7 @@
 package net.pinkcats.createlazytick.mixin.OptElement.chute;
 
+import net.pinkcats.createlazytick.helper.ChuteInputRetry;
+
 import com.simibubi.create.content.contraptions.goggles.IHaveGoggleInformation;
 import com.simibubi.create.foundation.tileEntity.behaviour.belt.DirectBeltInputBehaviour;
 import com.simibubi.create.content.logistics.block.chute.AbstractChuteBlock;
@@ -29,6 +31,9 @@ import java.util.List;
 
 @Mixin(value = ChuteTileEntity.class, remap = false)
 public class ChuteLazyTickMixin extends SmartTileEntity implements IHaveGoggleInformation {
+
+    @Unique
+    private final ChuteInputRetry createLazyTick$inputRetry = new ChuteInputRetry();
 
     @Shadow
     boolean canPickUpItems;
@@ -121,10 +126,15 @@ public class ChuteLazyTickMixin extends SmartTileEntity implements IHaveGoggleIn
         tickAirStreams(itemMotion);
 
         if (item.isEmpty() && !clientSide) {
-            if (itemMotion < 0)
-                handleInputFromAbove();
-            if (itemMotion > 0)
-                handleInputFromBelow();
+            boolean above = itemMotion < 0;
+            boolean mayWait = level != null && !level.isClientSide && (above || itemMotion > 0);
+            long now = mayWait ? level.getGameTime() : 0;
+            if (!mayWait || !createLazyTick$inputRetry.waiting(above, now)) {
+                if (above) handleInputFromAbove();
+                else if (itemMotion > 0) handleInputFromBelow();
+                if (mayWait && item.isEmpty()) createLazyTick$inputRetry.afterMiss(level, worldPosition, above, now);
+                else createLazyTick$inputRetry.clear();
+            }
             if (item.isEmpty()) {
                 // 空了要把计时器归零
                 createLazyTick$chuteTick = 0;
@@ -133,6 +143,7 @@ public class ChuteLazyTickMixin extends SmartTileEntity implements IHaveGoggleIn
             return;
         }
 
+        createLazyTick$inputRetry.clear();
         int timeMultiplier = 1;
 
         if (level != null && !level.isClientSide) {
