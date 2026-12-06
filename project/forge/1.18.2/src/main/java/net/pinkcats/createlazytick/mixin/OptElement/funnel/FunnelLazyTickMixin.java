@@ -229,15 +229,30 @@ public abstract class FunnelLazyTickMixin extends SmartBlockEntity implements IH
         // Deployer overflow blocks its next operation until drained: retain vanilla
         // extraction cadence even when the selected lazy interval is longer.
         Object inventory = invManipulation.getInventory();
+        boolean deployerInput = inventory instanceof com.simibubi.create.content.kinetics.deployer.DeployerItemHandler;
+        int transferInterval = control.createLazyTick$getCurrentSuperTick();
+        if (!deployerInput && !control.createLazyTick$isDelayForced()
+                && (mode == Funnel.Mode.EXTRACT || mode == Funnel.Mode.PUSHING_TO_BELT)) {
+            int minimum = ServerConfig.getFunnelDelayMin();
+            if (minimum == 0) {
+                minimum = AllConfigs.server().logistics.defaultExtractionTimer.get();
+            }
+            if (minimum > transferInterval) {
+                int dynamicPercent = control.createLazyTick$getDynamicValue();
+                if (dynamicPercent <= 0) dynamicPercent = 100;
+                int dynamicMax = Math.max(1, (int) (ServerConfig.getFunnelDelayMax() * (dynamicPercent / 100.0f)));
+                transferInterval = Math.max(transferInterval, Math.min(minimum, dynamicMax));
+            }
+        }
         CLT$FunnelDelayTick++;
         if ((mode == Funnel.Mode.EXTRACT || mode == Funnel.Mode.PUSHING_TO_BELT)
                 && inventory instanceof net.pinkcats.createlazytick.bridge.Create.IPortableInterfaceLease.Source source) {
-            int remaining = control.createLazyTick$getCurrentSuperTick() - CLT$FunnelDelayTick;
+            int remaining = transferInterval - CLT$FunnelDelayTick;
             source.createLazyTick$getLeaseOwner().createLazyTick$awaitFunnel(
                     (FunnelBlockEntity) (Object) this, inventory, remaining);
         }
-        if (!(inventory instanceof com.simibubi.create.content.kinetics.deployer.DeployerItemHandler)) {
-            if (CLT$FunnelDelayTick < control.createLazyTick$getCurrentSuperTick()) {
+        if (!deployerInput) {
+            if (CLT$FunnelDelayTick < transferInterval) {
                 ci.cancel();
                 return;
             }

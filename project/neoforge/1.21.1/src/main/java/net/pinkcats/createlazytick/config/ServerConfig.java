@@ -26,6 +26,7 @@ public class ServerConfig {
     private static final ModConfigSpec.BooleanValue ENABLE_LAZY_FUNNEL;
     private static final ModConfigSpec.BooleanValue ENABLE_FUNNEL_OVERCLOCK;
     private static final ModConfigSpec.IntValue FUNNEL_DELAY_MAX;
+    private static final ModConfigSpec.IntValue FUNNEL_DELAY_MIN;
     private static final ModConfigSpec.BooleanValue ENABLE_LAZY_CHUTE;
     private static final ModConfigSpec.IntValue CHUTE_DELAY_MAX;
     private static final ModConfigSpec.IntValue CHUTE_FAILED_PULL_RETRY_TICKS;
@@ -143,6 +144,11 @@ public class ServerConfig {
                 .comment("--------------------------------------------------------------------------")
                 .comment("max delay tick if funnel is rest")
                 .defineInRange("funnel_delay_max", 60, 20, Integer.MAX_VALUE);
+        FUNNEL_DELAY_MIN = BUILDER
+                .comment("Minimum dynamic funnel extraction interval in ticks, capped by the funnel's dynamic maximum.",
+                        "0 (default) follows Create's defaultExtractionTimer. Positive values set a custom minimum.",
+                        "Higher values can slow item transfer. Fixed mode is unaffected.")
+                .defineInRange("funnel_delay_min", 0, 0, Integer.MAX_VALUE);
 
         // Chute
         ENABLE_LAZY_CHUTE = BUILDER
@@ -441,6 +447,10 @@ public class ServerConfig {
 
     public static int getFunnelDelayMax() {
         return FUNNEL_DELAY_MAX.get();
+    }
+
+    public static int getFunnelDelayMin() {
+        return FUNNEL_DELAY_MIN.get();
     }
 
     public static boolean getEnableLazyChute() {
