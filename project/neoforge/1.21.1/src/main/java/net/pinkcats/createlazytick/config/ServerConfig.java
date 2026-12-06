@@ -28,6 +28,7 @@ public class ServerConfig {
     private static final ModConfigSpec.IntValue FUNNEL_DELAY_MAX;
     private static final ModConfigSpec.BooleanValue ENABLE_LAZY_CHUTE;
     private static final ModConfigSpec.IntValue CHUTE_DELAY_MAX;
+    private static final ModConfigSpec.IntValue CHUTE_FAILED_PULL_RETRY_TICKS;
     private static final ModConfigSpec.BooleanValue ENABLE_LAZY_BELT;
     private static final ModConfigSpec.IntValue BELT_DELAY_MAX;
     private static final ModConfigSpec.BooleanValue ENABLE_LAZY_BELT_STALLED_PASSENGERS;
@@ -38,6 +39,7 @@ public class ServerConfig {
     private static final ModConfigSpec.IntValue DEPOT_DELAY_MAX;
     private static final ModConfigSpec.BooleanValue ENABLE_LAZY_SAW;
     private static final ModConfigSpec.IntValue SAW_DELAY_MAX;
+    private static final ModConfigSpec.IntValue SAW_BLOCKED_OUTPUT_RETRY_MIN;
     private static final ModConfigSpec.BooleanValue ENABLE_CACHE_SAW;
     private static final ModConfigSpec.IntValue SAW_CACHE_MAX;
     private static final ModConfigSpec.BooleanValue ENABLE_LAZY_BASIN;
@@ -153,6 +155,9 @@ public class ServerConfig {
                 .comment("--------------------------------------------------------------------------")
                 .comment("max delay tick if chute is rest")
                 .defineInRange("chute_delay_max", 60, 20, Integer.MAX_VALUE);
+        CHUTE_FAILED_PULL_RETRY_TICKS = BUILDER
+                .comment("Ticks between failed pulls from known stationary inventories. 1 retries every tick.")
+                .defineInRange("chute_failed_pull_retry_ticks", 8, 1, Integer.MAX_VALUE);
 
         // Belt
         ENABLE_LAZY_BELT = BUILDER
@@ -203,6 +208,9 @@ public class ServerConfig {
                 .comment("--------------------------------------------------------------------------")
                 .comment("max delay tick if saw is rest")
                 .defineInRange("saw_delay_max", 60, 20, Integer.MAX_VALUE);
+        SAW_BLOCKED_OUTPUT_RETRY_MIN = BUILDER
+                .comment("Minimum ticks between blocked output retries in dynamic mode, subject to the dynamic delay cap. 1 adds no extra delay.")
+                .defineInRange("saw_blocked_output_retry_min", 1, 1, Integer.MAX_VALUE);
         ENABLE_CACHE_SAW = BUILDER
                 .comment("")
                 .comment("--------------------------------------------------------------------------")
@@ -443,6 +451,10 @@ public class ServerConfig {
         return CHUTE_DELAY_MAX.get();
     }
 
+    public static int getChuteFailedPullRetryTicks() {
+        return CHUTE_FAILED_PULL_RETRY_TICKS.get();
+    }
+
     public static boolean getEnableLazyBelt() {
         return ENABLE_LAZY_BELT.get();
     }
@@ -473,6 +485,10 @@ public class ServerConfig {
 
     public static int getSawDelayMax() {
         return SAW_DELAY_MAX.get();
+    }
+
+    public static int getSawBlockedOutputRetryMin() {
+        return SAW_BLOCKED_OUTPUT_RETRY_MIN.get();
     }
 
     public static boolean getEnableCacheSaw() {

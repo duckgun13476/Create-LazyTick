@@ -18,22 +18,23 @@ public final class ChuteInputRetry {
                 && !missed.isRemoved() && missed.getBlockState() == state;
     }
 
-    public void afterMiss(Level level, BlockPos chute, boolean above, long now) {
+    public void afterMiss(Level level, BlockPos chute, boolean above, long now, int retryTicks) {
         // Reclassify unknown neighbours occasionally; their real pulls still run every tick.
         if (missed == null && fromAbove == above && now < retryAt) return;
         BlockEntity source = level.getBlockEntity(above ? chute.above() : chute.below());
         fromAbove = above;
-        retryAt = now + 8;
         // Unknown inventories may exist only for a short transfer window (e.g. a moving interface).
         if (source == null || !(source.getType() == BlockEntityType.BARREL
                 || source.getType() == BlockEntityType.CHEST || source.getType() == BlockEntityType.TRAPPED_CHEST
                 || source.getClass().getName().equals("net.p3pp3rf1y.sophisticatedbackpacks.backpack.BackpackBlockEntity"))) {
             missed = null;
             state = null;
+            retryAt = now + 8;
             return;
         }
         missed = source;
         state = source.getBlockState();
+        retryAt = now + retryTicks;
     }
 
     public void clear() {

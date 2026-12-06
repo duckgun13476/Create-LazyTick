@@ -137,8 +137,12 @@ public class ChuteLazyTickMixin extends SmartBlockEntity implements IHaveGoggleI
             if (!mayWait || !createLazyTick$inputRetry.waiting(above, now)) {
                 if (above) handleInputFromAbove();
                 else if (itemMotion > 0) handleInputFromBelow();
-                if (mayWait && item.isEmpty()) createLazyTick$inputRetry.afterMiss(level, worldPosition, above, now);
-                else createLazyTick$inputRetry.clear();
+                if (mayWait && item.isEmpty()) {
+                    createLazyTick$inputRetry.afterMiss(level, worldPosition, above, now,
+                            ServerConfig.getChuteFailedPullRetryTicks());
+                } else {
+                    createLazyTick$inputRetry.clear();
+                }
             }
             if (item.isEmpty()) {
                 // 空了要把计时器归零

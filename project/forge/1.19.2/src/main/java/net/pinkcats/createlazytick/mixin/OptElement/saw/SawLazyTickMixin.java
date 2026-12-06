@@ -150,7 +150,20 @@ public abstract class SawLazyTickMixin extends KineticBlockEntity implements ISm
         createLazyTick$sawTick++;
 
         // Tick < Interval -> Cancel
-        if (createLazyTick$sawTick < this.createLazyTick$getCurrentSuperTick()) {
+        int retryInterval = this.createLazyTick$getCurrentSuperTick();
+        if (!this.createLazyTick$isDelayForced()) {
+            int minimum = ServerConfig.getSawBlockedOutputRetryMin();
+            if (minimum > retryInterval) {
+                int dynamicPercent = this.createLazyTick$getDynamicValue();
+                if (dynamicPercent <= 0) dynamicPercent = 100;
+                int dynamicMax = Math.max(1, (int) (ServerConfig.getSawDelayMax() * (dynamicPercent / 100.0f)));
+                retryInterval = Math.max(retryInterval, Math.min(minimum, dynamicMax));
+            }
+        }
+        if (createLazyTick$sawTick < retryInterval) {
+            // Create has already decremented the timer. Keep the completed output pending,
+            // rather than leaving -1 (Create's unstarted sentinel) on a slow saw.
+            inventory.remainingTime = 0;
             ci.cancel();
         } else {
             // reset timer and try Logic
