@@ -1,3 +1,10 @@
+#### v2.7.36-release
+
+- Add configurable minimum delays for dynamic funnels and blocked saw outputs, and a configurable failed-pull retry interval for chutes (#51).
+- Fix slow mechanical saws getting stuck when their output is blocked.
+
+---
+
 #### v2.7.35-release
 
 - Add Fabric 1.19.2 support.
