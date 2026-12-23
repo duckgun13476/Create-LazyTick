@@ -1,11 +1,13 @@
 package net.pinkcats.NutUI.menu.architect.data;
 
+import io.netty.handler.codec.DecoderException;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 
 import java.io.Serializable;
 
 public class CoordinateData implements Serializable {
+    private static final int MAX_INT_ARRAY_LENGTH = 16;
     private final String id;           // ID 字符串
     private final int[] entity_pos;    // xyz 坐标数组
     private final int[] Dimensions;     // 三个 int 数字构成的数组
@@ -91,6 +93,9 @@ public class CoordinateData implements Serializable {
     // 自定义方法来解码 int 数组
     public static int[] readIntArray(FriendlyByteBuf buf) {
         int length = buf.readInt(); // 读取数组长度
+        if (length < 0 || length > MAX_INT_ARRAY_LENGTH) {
+            throw new DecoderException("Invalid CoordinateData int array length: " + length);
+        }
         int[] array = new int[length];
         for (int i = 0; i < length; i++) {
             array[i] = buf.readInt(); // 读取每个 int 值
@@ -109,14 +114,14 @@ public class CoordinateData implements Serializable {
     }
 
     public CoordinateData(FriendlyByteBuf buf) {
-        this.id = buf.readUtf(); // 假设 id 是一个字符串
+        this.id = buf.readUtf(256); // 假设 id 是一个字符串
         this.entity_pos = readIntArray(buf); // 从 buf 读取 int 数组
         this.Dimensions = readIntArray(buf); // 从 buf 读取 int 数组
         this.state = buf.readInt(); // 读取状态
     }
     // 新增解码方法
     public static CoordinateData decode(FriendlyByteBuf buf) {
-        String id = buf.readUtf(); // 解码 ID 字符串
+        String id = buf.readUtf(256); // 解码 ID 字符串
         int[] entity_pos = CoordinateData.readIntArray(buf); // 解码坐标数组
         int[] Dimensions = CoordinateData.readIntArray(buf); // 解码 Dimensions 数组
         int state = buf.readInt(); // 解码状态

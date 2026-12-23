@@ -120,7 +120,11 @@ public class NutKineticMenu {
             switch (key) {
                 case "count" -> this.count = asInt(value, this.count);
                 case "lessThan" -> this.lessThan = asBoolean(value, this.lessThan);
-                default -> customServerVariables.put(key, value);
+                default -> {
+                    if (customServerVariables.size() < 16 || customServerVariables.containsKey(key)) {
+                        customServerVariables.put(key, value);
+                    }
+                }
             }
         }
 
@@ -153,7 +157,7 @@ public class NutKineticMenu {
 
         @Override
         public boolean stillValid(Player player) {
-            return true;
+            return player != null && !player.isRemoved();
         }
 
         public BlockPos getPos() {

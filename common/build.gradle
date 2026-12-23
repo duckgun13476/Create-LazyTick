@@ -37,6 +37,7 @@ tasks.named('check').configure {
     dependsOn('verifyTickIntervalMath')
     dependsOn('verifyEntryList')
     dependsOn('verifySawFrequency')
+    dependsOn('verifyMenuActionFields')
 }
 
 // Compile only the dependency-closed arithmetic cluster, not the MC-dependent common fragment.
@@ -87,4 +88,23 @@ tasks.register('verifyEntryList', JavaExec) {
     dependsOn('compileEntryListRegression')
     classpath = files(entryListClasses)
     mainClass = 'net.pinkcats.NutUI.menu.architect.data.EntryListRegression'
+}
+
+def menuActionClasses = layout.buildDirectory.dir('classes/menuActionFieldsRegression')
+tasks.register('compileMenuActionFieldsRegression', JavaCompile) {
+    source = files(
+            'src/main/java/net/pinkcats/NutUI/menu/Connect/MenuActionFields.java',
+            'src/test/java/net/pinkcats/NutUI/menu/Connect/MenuActionFieldsRegression.java')
+    classpath = files()
+    destinationDirectory = menuActionClasses
+    options.release = 16
+    options.encoding = 'UTF-8'
+}
+
+tasks.register('verifyMenuActionFields', JavaExec) {
+    group = 'verification'
+    description = 'Checks exact clock action fields, valid write values and malformed-field rejection.'
+    dependsOn('compileMenuActionFieldsRegression')
+    classpath = files(menuActionClasses)
+    mainClass = 'net.pinkcats.NutUI.menu.Connect.MenuActionFieldsRegression'
 }

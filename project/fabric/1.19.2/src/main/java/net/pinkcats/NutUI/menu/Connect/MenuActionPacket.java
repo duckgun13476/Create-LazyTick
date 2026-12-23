@@ -51,7 +51,7 @@ public class MenuActionPacket {
         Map<String, Object> decodedVariables;
         try {
             decodedVariables = decodeVariables(variables);
-        } catch (com.google.gson.JsonParseException invalid) {
+        } catch (com.google.gson.JsonParseException | NumberFormatException invalid) {
             return;
         }
         if (decodedVariables == null) return;
@@ -71,26 +71,13 @@ public class MenuActionPacket {
     }
 
     private static BlockPos readBlockPos(Map<String, Object> variables) {
-        Integer x = asInt(variables.get("pos_x"));
-        Integer y = asInt(variables.get("pos_y"));
-        Integer z = asInt(variables.get("pos_z"));
+        Integer x = MenuActionFields.integer(variables.get("pos_x"));
+        Integer y = MenuActionFields.integer(variables.get("pos_y"));
+        Integer z = MenuActionFields.integer(variables.get("pos_z"));
         if (x == null || y == null || z == null) {
             return null;
         }
         return new BlockPos(x, y, z);
-    }
-
-    private static Integer asInt(Object value) {
-        if (value instanceof Number number) {
-            return number.intValue();
-        }
-        if (value instanceof String string) {
-            try {
-                return Integer.parseInt(string);
-            } catch (NumberFormatException ignored) {
-            }
-        }
-        return null;
     }
 
     private static Map<String, String> encodeVariables(Map<String, ?> source) {
@@ -113,7 +100,8 @@ public class MenuActionPacket {
         for (Map.Entry<String, String> entry : source.entrySet()) {
             JsonElement element = JsonParser.parseString(entry.getValue());
             if (!element.isJsonPrimitive()) return null;
-            out.put(entry.getKey(), GSON.fromJson(element, Object.class));
+            out.put(entry.getKey(), element.getAsJsonPrimitive().isNumber()
+                    ? element.getAsBigDecimal() : GSON.fromJson(element, Object.class));
         }
         return out;
     }

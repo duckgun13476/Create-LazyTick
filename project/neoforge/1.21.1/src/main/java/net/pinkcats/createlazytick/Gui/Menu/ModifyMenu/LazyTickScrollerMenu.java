@@ -3,10 +3,15 @@ package net.pinkcats.createlazytick.Gui.Menu.ModifyMenu;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.pinkcats.NutUI.menu.Connect.MenuActionFields;
 import net.pinkcats.NutUI.menu.NutKineticMenu;
+import net.pinkcats.createlazytick.Register.LazyTickItem;
 import net.pinkcats.createlazytick.bridge.Create.ISmartBlockEntityControl;
+import net.pinkcats.createlazytick.helper.LazyTickScrollerOpenHelper;
 import net.pinkcats.createlazytick.helper.util.LazyTickLogic;
 import net.pinkcats.createlazytick.helper.util.SmartLazyTickStateHelper;
 import net.pinkcats.createlazytick.manager.ForcedActiveManager;
@@ -20,10 +25,41 @@ import java.util.Map;
 public class LazyTickScrollerMenu extends NutKineticMenu.NutItemMenu {
     private int uiPercent = 100;
     private boolean uiForced = false;
+    private final Level openingLevel;
+    private final BlockEntity openingTarget;
 
     public LazyTickScrollerMenu(Inventory inventory, int containerId, BlockPos pos, ResourceLocation menuId) {
         super(inventory, containerId, pos, menuId);
+        this.openingLevel = inventory.player != null ? inventory.player.level() : null;
+        this.openingTarget = (this.openingLevel != null && this.openingLevel.isLoaded(pos))
+                ? this.openingLevel.getBlockEntity(pos)
+                : null;
         syncFromBlockEntity(inventory);
+    }
+
+    @Override
+    public boolean stillValid(Player player) {
+        BlockPos pos = getPos();
+        if (player == null || player.isRemoved() || openingLevel == null || player.level() != openingLevel) {
+            return false;
+        }
+        if (player.distanceToSqr(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D) > 64.0D) {
+            return false;
+        }
+        if (!player.getMainHandItem().is(LazyTickItem.CLOCK.get())) {
+            return false;
+        }
+        if (openingTarget == null || openingTarget.isRemoved()) {
+            return false;
+        }
+        if (!openingLevel.isLoaded(pos) || openingLevel.getBlockEntity(pos) != openingTarget) {
+            return false;
+        }
+        ISmartBlockEntityControl control = openingTarget instanceof ISmartBlockEntityControl smart
+                ? smart
+                : SmartLazyTickStateHelper.control(openingTarget);
+        return control != null
+                && LazyTickScrollerOpenHelper.isLazyTickScrollerTarget(openingTarget.getBlockState().getBlock());
     }
 
     @Override
@@ -40,13 +76,14 @@ public class LazyTickScrollerMenu extends NutKineticMenu.NutItemMenu {
             return;
         }
 
-        int percent = asInt(variables.get("percent"), uiPercent);
-        boolean forced = asBoolean(variables.get("forced"), uiForced);
-        applyToBlockEntity(player, percent, forced);
+        MenuActionFields.ScrollerSettings settings = MenuActionFields.scrollerSettings(variables);
+        if (settings != null) {
+            applyToBlockEntity(player, settings.percent(), settings.forced());
+        }
     }
 
     private void syncFromBlockEntity(Inventory inventory) {
-        if (inventory.player == null || inventory.player.level() == null) {
+        if (inventory.player == null || inventory.player.level() == null || !inventory.player.level().isLoaded(getPos())) {
             return;
         }
 
@@ -69,11 +106,12 @@ public class LazyTickScrollerMenu extends NutKineticMenu.NutItemMenu {
     }
 
     private void applyToBlockEntity(ServerPlayer player, int percent, boolean forced) {
-        if (player == null || player.level() == null) {
+        if (player == null || player.containerMenu != this || !stillValid(player)
+                || !player.level().mayInteract(player, getPos())) {
             return;
         }
 
-        BlockEntity be = player.level().getBlockEntity(getPos());
+        BlockEntity be = openingTarget;
         ISmartBlockEntityControl control = be instanceof ISmartBlockEntityControl smart
                 ? smart
                 : SmartLazyTickStateHelper.control(be);
@@ -104,30 +142,4 @@ public class LazyTickScrollerMenu extends NutKineticMenu.NutItemMenu {
         if (value < 0) return 0;
         return Math.min(value, 100);
     }
-
-    private static int asInt(Object value, int fallback) {
-        if (value instanceof Number n) {
-            return n.intValue();
-        }
-        if (value instanceof String s) {
-            try {
-                return Integer.parseInt(s);
-            } catch (NumberFormatException ignored) {
-            }
-        }
-        return fallback;
-    }
-
-    private static boolean asBoolean(Object value, boolean fallback) {
-        if (value instanceof Boolean b) {
-            return b;
-        }
-        if (value instanceof String s) {
-            return Boolean.parseBoolean(s);
-        }
-        return fallback;
-    }
-
-
-
 }

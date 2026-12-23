@@ -37,8 +37,8 @@ public class Channel {
                 EntryListPacket::handle
         );
 
-        // 注册 DataPacket (双向通信: 服务器 <-> 客户端)
-        registrar.playBidirectional(
+        // DataPacket carries server-owned state to the client only.
+        registrar.playToClient(
                 DataPacket.TYPE,
                 DataPacket.STREAM_CODEC,
                 DataPacket::handle

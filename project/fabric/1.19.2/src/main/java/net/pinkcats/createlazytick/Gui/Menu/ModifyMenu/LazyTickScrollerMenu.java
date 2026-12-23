@@ -9,6 +9,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.pinkcats.createlazytick.Register.LazyTickItem;
 import net.pinkcats.createlazytick.helper.LazyTickScrollerOpenHelper;
+import net.pinkcats.NutUI.menu.Connect.MenuActionFields;
 import net.pinkcats.NutUI.menu.NutKineticMenu;
 import net.pinkcats.createlazytick.bridge.Create.ISmartBlockEntityControl;
 import net.pinkcats.createlazytick.helper.util.LazyTickLogic;
@@ -58,9 +59,10 @@ public class LazyTickScrollerMenu extends NutKineticMenu.NutItemMenu {
             return;
         }
 
-        int percent = asInt(variables.get("percent"), uiPercent);
-        boolean forced = asBoolean(variables.get("forced"), uiForced);
-        applyToBlockEntity(player, percent, forced);
+        MenuActionFields.ScrollerSettings settings = MenuActionFields.scrollerSettings(variables);
+        if (settings != null) {
+            applyToBlockEntity(player, settings.percent(), settings.forced());
+        }
     }
 
     private void syncFromBlockEntity(Inventory inventory) {
@@ -84,11 +86,12 @@ public class LazyTickScrollerMenu extends NutKineticMenu.NutItemMenu {
     }
 
     private void applyToBlockEntity(ServerPlayer player, int percent, boolean forced) {
-        if (player == null || player.level == null) {
+        if (player == null || player.containerMenu != this || !stillValid(player)
+                || !player.level.mayInteract(player, getPos())) {
             return;
         }
 
-        BlockEntity be = player.level.getBlockEntity(getPos());
+        BlockEntity be = openingTarget;
         if (!(be instanceof ISmartBlockEntityControl control)) {
             return;
         }
@@ -111,30 +114,4 @@ public class LazyTickScrollerMenu extends NutKineticMenu.NutItemMenu {
         if (value < 0) return 0;
         return Math.min(value, 100);
     }
-
-    private static int asInt(Object value, int fallback) {
-        if (value instanceof Number n) {
-            return n.intValue();
-        }
-        if (value instanceof String s) {
-            try {
-                return Integer.parseInt(s);
-            } catch (NumberFormatException ignored) {
-            }
-        }
-        return fallback;
-    }
-
-    private static boolean asBoolean(Object value, boolean fallback) {
-        if (value instanceof Boolean b) {
-            return b;
-        }
-        if (value instanceof String s) {
-            return Boolean.parseBoolean(s);
-        }
-        return fallback;
-    }
-
-
-
 }

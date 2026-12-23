@@ -3,6 +3,7 @@ package net.pinkcats.NutUI.menu.Connect;
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
+import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -24,6 +25,10 @@ public class DataPacket implements CustomPacketPayload {
 
     private static final Gson GSON = new Gson();
     private static final boolean SYNC_DEBUG_LOG = false;
+    private static final int MAX_ENTITY_LIST_SIZE = 4096;
+    private static final int MAX_VARIABLES_SIZE = 256;
+    private static final int MAX_KEY_LENGTH = 128;
+    private static final int MAX_VALUE_LENGTH = 4096;
     public static final String DEMO_SYNC_KEY = "nutui_sync_demo";
     public static final String DEMO_SYNC_VERSION_KEY = "nutui_sync_version";
     public static final String DEMO_SYNC_TICK_KEY = "nutui_sync_server_tick";
@@ -56,15 +61,21 @@ public class DataPacket implements CustomPacketPayload {
         this.dimension = buf.readInt();
 
         int size = buf.readInt();
+        if (size < 0 || size > MAX_ENTITY_LIST_SIZE) {
+            throw new DecoderException("Invalid DataPacket entityList size: " + size);
+        }
         this.entityList = new ArrayList<>(size);
         for (int i = 0; i < size; i++) {
             this.entityList.add(CoordinateData.decode(buf));
         }
 
         int variableSize = buf.readInt();
+        if (variableSize < 0 || variableSize > MAX_VARIABLES_SIZE) {
+            throw new DecoderException("Invalid DataPacket variables size: " + variableSize);
+        }
         Map<String, String> readVariables = new HashMap<>(variableSize);
         for (int i = 0; i < variableSize; i++) {
-            readVariables.put(buf.readUtf(32767), buf.readUtf(32767));
+            readVariables.put(buf.readUtf(MAX_KEY_LENGTH), buf.readUtf(MAX_VALUE_LENGTH));
         }
         this.variables = readVariables;
     }

@@ -1,5 +1,6 @@
 package net.pinkcats.NutUI.menu.architect.data;
 
+import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -11,6 +12,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class EntryListPacket implements CustomPacketPayload {
+    private static final int MAX_ENTRY_LIST_SIZE = 4096;
+    private static final int MAX_ENTRY_FIELD_LENGTH = 1024;
 
     public static final Type<EntryListPacket> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath("createlazytick", "entry_list"));
@@ -28,10 +31,13 @@ public class EntryListPacket implements CustomPacketPayload {
 
     public EntryListPacket(FriendlyByteBuf buf) {
         int size = buf.readInt();
+        if (size < 0 || size > MAX_ENTRY_LIST_SIZE) {
+            throw new DecoderException("Invalid EntryListPacket size: " + size);
+        }
         this.entryList = new ArrayList<>(size);
         for (int i = 0; i < size; i++) {
-            String id = buf.readUtf(32767); // 读取 ID
-            String msg = buf.readUtf(32767); // 读取消息
+            String id = buf.readUtf(MAX_ENTRY_FIELD_LENGTH); // 读取 ID
+            String msg = buf.readUtf(MAX_ENTRY_FIELD_LENGTH); // 读取消息
             entryList.add(new Entry(id, msg)); // 创建 Entry 对象并添加到列表
         }
     }

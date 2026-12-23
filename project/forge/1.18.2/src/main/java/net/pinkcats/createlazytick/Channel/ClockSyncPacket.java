@@ -63,26 +63,21 @@ public class ClockSyncPacket {
         ctx.setPacketHandled(true);
 
         ServerPlayer player = ctx.getSender();
-        if (player == null) return;
+        if (player == null || !isQuery) return;
 
         // Move to Main loop
         ctx.enqueueWork(() -> {
             // 查询模式
-            if (isQuery) {
-                Level level = player.level;
-                if (player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= 4096
-                        && level.isLoaded(pos)) {
-                    BlockEntity blockEntity = level.getBlockEntity(pos);
-                    if (LazyTickTooltipWhiteList.getByEntity(blockEntity) != null
-                            && blockEntity instanceof ISmartBlockEntityControl control) {
-                        CLTChannel.sendToPlayer(new LazyTickStatePacket(level.dimension().location().toString(), pos,
-                                control.createLazyTick$getDisplayState()), player);
-                    }
+            Level level = player.level;
+            if (player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= 4096
+                    && level.isLoaded(pos)) {
+                BlockEntity blockEntity = level.getBlockEntity(pos);
+                if (LazyTickTooltipWhiteList.getByEntity(blockEntity) != null
+                        && blockEntity instanceof ISmartBlockEntityControl control) {
+                    CLTChannel.sendToPlayer(new LazyTickStatePacket(level.dimension().location().toString(), pos,
+                            control.createLazyTick$getDisplayState()), player);
                 }
-                return;
             }
-
-            enqueuePendingRequest(new ClientData(extraData, dimension, pos));
         });
     }
 

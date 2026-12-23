@@ -2,7 +2,9 @@ package net.pinkcats.NutUI.menu.Connect;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import io.netty.handler.codec.DecoderException;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -11,7 +13,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import net.pinkcats.NutUI.menu.NutKineticMenu;
-import net.pinkcats.NutUI.menu.extensions.NutMenuExtensionRegistry;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.Collections;
@@ -20,6 +21,10 @@ import java.util.Map;
 
 public class MenuActionPacket implements CustomPacketPayload {
     private static final Gson GSON = new Gson();
+    private static final int MAX_ACTION_LENGTH = 64;
+    private static final int MAX_VARIABLES = 16;
+    private static final int MAX_KEY_LENGTH = 64;
+    private static final int MAX_VALUE_LENGTH = 256;
 
     private final String action;
     private final Map<String, String> variables;
@@ -37,21 +42,24 @@ public class MenuActionPacket implements CustomPacketPayload {
     }
 
     public MenuActionPacket(FriendlyByteBuf buf) {
-        this.action = buf.readUtf(32767);
+        this.action = buf.readUtf(MAX_ACTION_LENGTH);
         int size = buf.readInt();
+        if (size < 0 || size > MAX_VARIABLES) {
+            throw new DecoderException("Invalid menu action field count: " + size);
+        }
         Map<String, String> readVariables = new HashMap<>(size);
         for (int i = 0; i < size; i++) {
-            readVariables.put(buf.readUtf(32767), buf.readUtf(32767));
+            readVariables.put(buf.readUtf(MAX_KEY_LENGTH), buf.readUtf(MAX_VALUE_LENGTH));
         }
         this.variables = readVariables;
     }
 
     public void encode(FriendlyByteBuf buf) {
-        buf.writeUtf(action);
+        buf.writeUtf(action, MAX_ACTION_LENGTH);
         buf.writeInt(variables.size());
         for (Map.Entry<String, String> entry : variables.entrySet()) {
-            buf.writeUtf(entry.getKey());
-            buf.writeUtf(entry.getValue());
+            buf.writeUtf(entry.getKey(), MAX_KEY_LENGTH);
+            buf.writeUtf(entry.getValue(), MAX_VALUE_LENGTH);
         }
     }
 
@@ -61,10 +69,25 @@ public class MenuActionPacket implements CustomPacketPayload {
                 if (!(ctx.player() instanceof ServerPlayer sender)) {
                     return;
                 }
+                if (!(sender.containerMenu instanceof NutKineticMenu.NutItemMenu menu) || !menu.stillValid(sender)) {
+                    return;
+                }
+                if (!"clt_scroller_set".equals(action) && !"set_key".equals(action)) {
+                    return;
+                }
 
-                Map<String, Object> decodedVariables = decodeVariables(variables);
-                NutKineticMenu.NutItemMenu menu = resolveTargetMenu(sender, decodedVariables);
-                if (menu == null) {
+                Map<String, Object> decodedVariables;
+                try {
+                    decodedVariables = decodeVariables(variables);
+                } catch (JsonParseException | NumberFormatException invalid) {
+                    return;
+                }
+                if (decodedVariables == null) {
+                    return;
+                }
+                if ("clt_scroller_set".equals(action)
+                        && (!menu.getMenuId().equals(readMenuId(decodedVariables.get("menu_id")))
+                        || !menu.getPos().equals(readBlockPos(decodedVariables)))) {
                     return;
                 }
 
@@ -72,20 +95,6 @@ public class MenuActionPacket implements CustomPacketPayload {
                 Channel.syncMenuDataToPlayer(sender, Channel.currentDimensionId(sender), menu.buildAutoSyncVariables());
             });
         }
-    }
-
-    private static NutKineticMenu.NutItemMenu resolveTargetMenu(ServerPlayer sender, Map<String, Object> variables) {
-        if (sender.containerMenu instanceof NutKineticMenu.NutItemMenu openMenu) {
-            return openMenu;
-        }
-
-        ResourceLocation menuId = readMenuId(variables.get("menu_id"));
-        BlockPos pos = readBlockPos(variables);
-        if (menuId == null || pos == null) {
-            return null;
-        }
-
-        return NutMenuExtensionRegistry.createMenu(sender.getInventory(), sender.containerMenu.containerId, sender, pos, menuId);
     }
 
     private static ResourceLocation readMenuId(Object value) {
@@ -96,26 +105,13 @@ public class MenuActionPacket implements CustomPacketPayload {
     }
 
     private static BlockPos readBlockPos(Map<String, Object> variables) {
-        Integer x = asInt(variables.get("pos_x"));
-        Integer y = asInt(variables.get("pos_y"));
-        Integer z = asInt(variables.get("pos_z"));
+        Integer x = MenuActionFields.integer(variables.get("pos_x"));
+        Integer y = MenuActionFields.integer(variables.get("pos_y"));
+        Integer z = MenuActionFields.integer(variables.get("pos_z"));
         if (x == null || y == null || z == null) {
             return null;
         }
         return new BlockPos(x, y, z);
-    }
-
-    private static Integer asInt(Object value) {
-        if (value instanceof Number number) {
-            return number.intValue();
-        }
-        if (value instanceof String string) {
-            try {
-                return Integer.parseInt(string);
-            } catch (NumberFormatException ignored) {
-            }
-        }
-        return null;
     }
 
     private static Map<String, String> encodeVariables(Map<String, ?> source) {
@@ -137,7 +133,11 @@ public class MenuActionPacket implements CustomPacketPayload {
         Map<String, Object> out = new HashMap<>(source.size());
         for (Map.Entry<String, String> entry : source.entrySet()) {
             JsonElement element = JsonParser.parseString(entry.getValue());
-            out.put(entry.getKey(), GSON.fromJson(element, Object.class));
+            if (!element.isJsonPrimitive()) {
+                return null;
+            }
+            out.put(entry.getKey(), element.getAsJsonPrimitive().isNumber()
+                    ? element.getAsBigDecimal() : GSON.fromJson(element, Object.class));
         }
         return out;
     }

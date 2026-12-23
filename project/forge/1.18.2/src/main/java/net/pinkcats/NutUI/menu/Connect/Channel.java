@@ -145,14 +145,7 @@ public class Channel {
             return;
         }
 
-        INSTANCE_TO_SERVER.messageBuilder(DataPacket.class, 1, NetworkDirection.PLAY_TO_SERVER)
-                .decoder(DataPacket::new)
-                .encoder(DataPacket::encode)
-                .consumer((packet, context) -> {
-                    context.get().enqueueWork(() -> packet.handle(context));
-                    context.get().setPacketHandled(true);
-                })
-                .add();
+        // Discriminator 1 was the obsolete serverbound DataPacket. Do not reuse it.
 
         INSTANCE_TO_SERVER.messageBuilder(MenuActionPacket.class, 4, NetworkDirection.PLAY_TO_SERVER)
                 .decoder(MenuActionPacket::new)
