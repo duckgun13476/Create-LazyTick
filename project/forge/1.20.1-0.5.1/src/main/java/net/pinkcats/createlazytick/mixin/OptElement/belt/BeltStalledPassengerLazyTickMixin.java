@@ -34,7 +34,10 @@ public abstract class BeltStalledPassengerLazyTickMixin {
     @Redirect(method = "lambda$tick$2", at = @At(value = "INVOKE", target = "Lcom/simibubi/create/content/kinetics/belt/transport/BeltMovementHandler;transportEntity(Lcom/simibubi/create/content/kinetics/belt/BeltBlockEntity;Lnet/minecraft/world/entity/Entity;Lcom/simibubi/create/content/kinetics/belt/transport/BeltMovementHandler$TransportedEntityInfo;)V"), remap = false)
     private void createLazyTick$throttleStalledPassenger(BeltBlockEntity belt, Entity passenger, TransportedEntityInfo info) {
         var level = passenger.level();
-        if (level.isClientSide || !ServerConfig.getEnableLazyBeltStalledPassengers() || !(passenger instanceof LivingEntity) || passenger instanceof Player) {
+        if (level.isClientSide
+                || !ServerConfig.getEnableLazyTick()
+                || !ServerConfig.getEnableLazyBeltStalledPassengers()
+                || !(passenger instanceof LivingEntity) || passenger instanceof Player) {
             createLazyTick$stalledPassengers.remove(passenger);
             BeltMovementHandler.transportEntity(belt, passenger, info);
             return;

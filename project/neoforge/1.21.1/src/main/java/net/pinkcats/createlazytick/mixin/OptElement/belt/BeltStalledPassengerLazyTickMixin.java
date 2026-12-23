@@ -52,7 +52,9 @@ public abstract class BeltStalledPassengerLazyTickMixin {
     private void createLazyTick$throttleStalledPassenger(BeltBlockEntity belt, Entity passenger,
                                                            TransportedEntityInfo info) {
         var level = passenger.level();
-        if (level.isClientSide || !ServerConfig.getEnableLazyBeltStalledPassengers()
+        if (level.isClientSide
+                || !ServerConfig.getEnableLazyTick()
+                || !ServerConfig.getEnableLazyBeltStalledPassengers()
                 || !(passenger instanceof LivingEntity) || passenger instanceof Player) {
             createLazyTick$stalledPassengers.remove(passenger);
             BeltMovementHandler.transportEntity(belt, passenger, info);
