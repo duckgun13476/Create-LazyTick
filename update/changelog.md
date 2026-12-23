@@ -1,6 +1,7 @@
-#### v2.7.37-release
+#### v2.7.38-release
 
 - Strengthen server-side validation for Lazy Tick Clock settings across all supported versions.
+- Fix belt passenger throttling still running when the global LazyTick switch is off.
 
 ---
 
