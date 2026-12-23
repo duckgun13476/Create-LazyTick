@@ -1,3 +1,9 @@
+#### v2.7.37-release
+
+- Strengthen server-side validation for Lazy Tick Clock settings across all supported versions.
+
+---
+
 #### v2.7.36-release
 
 - Add configurable minimum delays for dynamic funnels and blocked saw outputs, and a configurable failed-pull retry interval for chutes (#51).
