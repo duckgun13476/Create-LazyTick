@@ -222,13 +222,16 @@ public abstract class BasinOperatingLazyTickMixin {
 
         if (isRunning()) return;
 
-        float currentSpeed = ((KineticTileEntity) (Object) this).getSpeed();
+        KineticTileEntity operator = (KineticTileEntity) (Object) this;
+        float currentSpeed = operator.getSpeed();
         if (clt$lastSpeed == 0f && currentSpeed != 0f) {
             clt$cachedSnapshot = null;
             clt$staleRetryBudget = 0;
             clt$awaitingStaleRetryResult = false;
         }
         clt$lastSpeed = currentSpeed;
+        if (currentSpeed == 0f || !operator.isSpeedRequirementFulfilled()
+                || operator.getLevel() == null || operator.getLevel().isClientSide) return;
 
         Optional<BasinTileEntity> basinOpt = getBasin();
         if (basinOpt.isEmpty()) return;
