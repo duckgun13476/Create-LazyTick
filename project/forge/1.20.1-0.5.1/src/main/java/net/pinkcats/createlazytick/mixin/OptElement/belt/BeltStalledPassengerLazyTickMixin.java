@@ -1,6 +1,7 @@
 package net.pinkcats.createlazytick.mixin.OptElement.belt;
 
 import com.simibubi.create.content.kinetics.belt.BeltBlock;
+import com.simibubi.create.content.kinetics.belt.BeltSlope;
 import com.simibubi.create.content.kinetics.belt.BeltBlockEntity;
 import com.simibubi.create.content.kinetics.belt.transport.BeltMovementHandler;
 import com.simibubi.create.content.kinetics.belt.transport.BeltMovementHandler.TransportedEntityInfo;
@@ -42,25 +43,51 @@ public abstract class BeltStalledPassengerLazyTickMixin {
             BeltMovementHandler.transportEntity(belt, passenger, info);
             return;
         }
-        long now = level.getGameTime();
-        BeltStalledPassengerState state = createLazyTick$stalledPassengers.computeIfAbsent(passenger, ignored -> new BeltStalledPassengerState());
         TransportedEntityInfoAccessor accessor = (TransportedEntityInfoAccessor) info;
         BlockState beltState = accessor.createLazyTick$getLastCollidedState();
-        boolean blockedByEntity = false;
-        if (Math.abs(belt.getBeltMovementSpeed()) < .5f) {
-            Direction.Axis axis = beltState.getValue(BeltBlock.HORIZONTAL_FACING).getAxis();
-            Direction direction = Direction.get(axis == Direction.Axis.X ? Direction.AxisDirection.NEGATIVE : Direction.AxisDirection.POSITIVE, axis);
-            Vec3 distance = Vec3.atLowerCornerOf(direction.getNormal()).scale(.5);
-            AABB box = passenger.getBoundingBox().move(distance).inflate(-Math.abs(distance.x), -Math.abs(distance.y), -Math.abs(distance.z));
-            blockedByEntity = !level.getEntities(passenger, box, other -> !BeltMovementHandler.shouldIgnoreBlocking(passenger, other)).isEmpty();
-        }
-        if (state.stationaryAttempts() >= 2 && now < state.nextAttemptTick() && blockedByEntity) {
-            accessor.createLazyTick$setTicksSinceLastCollision(accessor.createLazyTick$getTicksSinceLastCollision() - 1);
+        var pos = accessor.createLazyTick$getLastCollidedPos();
+        Direction.Axis axis = beltState.getValue(BeltBlock.HORIZONTAL_FACING).getAxis();
+        float speed = belt.getBeltMovementSpeed();
+        LivingEntity living = (LivingEntity) passenger;
+        // Only a centered horizontal passenger has a purely axial collision probe.
+        if (Math.abs(belt.getSpeed()) < 1 || Math.abs(speed) >= .5f
+                || beltState.getValue(BeltBlock.SLOPE) != BeltSlope.HORIZONTAL
+                || belt.getBlockState().getValue(BeltBlock.SLOPE) != BeltSlope.HORIZONTAL
+                || !passenger.blockPosition().equals(pos) || passenger.getY() < pos.getY() + .25
+                || living.zza != 0 || living.xxa != 0
+                || (axis == Direction.Axis.X ? passenger.getZ() != pos.getZ() + .5 : passenger.getX() != pos.getX() + .5)) {
+            createLazyTick$stalledPassengers.remove(passenger);
+            BeltMovementHandler.transportEntity(belt, passenger, info);
             return;
         }
+
+        long now = level.getGameTime();
+        int age = accessor.createLazyTick$getTicksSinceLastCollision();
+        BeltStalledPassengerState state = createLazyTick$stalledPassengers.get(passenger);
+        if (state != null && state.stationaryAttempts() >= 2 && now < state.nextAttemptTick()) {
+            double step = Math.copySign(.5, speed);
+            Vec3 distance = axis == Direction.Axis.X ? new Vec3(-step, 0, 0) : new Vec3(0, 0, step);
+            AABB box = passenger.getBoundingBox().move(distance).inflate(-Math.abs(distance.x), 0, -Math.abs(distance.z));
+            if (!level.getEntities(passenger, box, other -> !BeltMovementHandler.shouldIgnoreBlocking(passenger, other)).isEmpty()) {
+                passenger.setDeltaMovement(0, 0, 0);
+                accessor.createLazyTick$setTicksSinceLastCollision(age - 1);
+                return;
+            }
+        }
+
+        // Create decrements the contact age on an entity collision. Moving or early
+        // returns must not count as collisions, even if a nearby entity was detected.
+        Vec3 before = passenger.position();
         BeltMovementHandler.transportEntity(belt, passenger, info);
-        if (blockedByEntity) state.recordCollision(now + ServerConfig.getBeltStalledPassengerInterval());
-        else state.recordMovement(now);
+        if (accessor.createLazyTick$getTicksSinceLastCollision() == age - 1 && before.equals(passenger.position())) {
+            if (state == null) {
+                state = new BeltStalledPassengerState();
+                createLazyTick$stalledPassengers.put(passenger, state);
+            }
+            state.recordCollision(now + ServerConfig.getBeltStalledPassengerInterval());
+        } else if (state != null) {
+            createLazyTick$stalledPassengers.remove(passenger);
+        }
     }
 
     @Inject(method = "tick", at = @At("TAIL"), remap = false)
