@@ -29,6 +29,7 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.pinkcats.createlazytick.helper.TickIntervalMath;
 import net.pinkcats.createlazytick.helper.util.LazyTickLogic;
 import org.apache.commons.lang3.mutable.MutableBoolean;
 import org.spongepowered.asm.mixin.Mixin;
@@ -138,12 +139,19 @@ public abstract class FunnelLazyTickMixin extends SmartBlockEntity implements IH
 
 
     @Unique
+    private int createLazyTick$dynamicInterval(ISmartBlockEntityControl control, int interval) {
+        return TickIntervalMath.funnelInterval(interval, AllConfigs.server().logistics.defaultExtractionTimer.get(),
+                ServerConfig.getFunnelDelayMin(), ServerConfig.getFunnelDelayMax(), control.createLazyTick$getDynamicValue());
+    }
+
+    @Unique
     private void createLazyTick$applyBackoff(ISmartBlockEntityControl control) {
         int currentLazyTickInterval = control.createLazyTick$getCurrentSuperTick();
         int newLazyTickInterval = LazyTickLogic.computeNextInterval(
                 control, currentLazyTickInterval, ServerConfig.getFunnelDelayMax()
         );
         // mes.error(newLazyTickInterval);
+        newLazyTickInterval = createLazyTick$dynamicInterval(control, newLazyTickInterval);
         if (newLazyTickInterval != currentLazyTickInterval) {
             LazyTickLogic.setIntervalSafe(control, newLazyTickInterval);
         }
@@ -159,7 +167,7 @@ public abstract class FunnelLazyTickMixin extends SmartBlockEntity implements IH
     private void createLazyTick$resetDelayTick(ISmartBlockEntityControl control) {
         int defaultTick = AllConfigs.server().logistics.defaultExtractionTimer.get();
         CLT$FunnelDelayTick = 0;
-        LazyTickLogic.setIntervalSafe(control, defaultTick);
+        LazyTickLogic.setIntervalSafe(control, createLazyTick$dynamicInterval(control, defaultTick));
     }
 
 
@@ -234,16 +242,7 @@ public abstract class FunnelLazyTickMixin extends SmartBlockEntity implements IH
         int transferInterval = control.createLazyTick$getCurrentSuperTick();
         if (!deployerInput && !control.createLazyTick$isDelayForced()
                 && (mode == Funnel.Mode.EXTRACT || mode == Funnel.Mode.PUSHING_TO_BELT)) {
-            int minimum = ServerConfig.getFunnelDelayMin();
-            if (minimum == 0) {
-                minimum = AllConfigs.server().logistics.defaultExtractionTimer.get();
-            }
-            if (minimum > transferInterval) {
-                int dynamicPercent = control.createLazyTick$getDynamicValue();
-                if (dynamicPercent <= 0) dynamicPercent = 100;
-                int dynamicMax = Math.max(1, (int) (ServerConfig.getFunnelDelayMax() * (dynamicPercent / 100.0f)));
-                transferInterval = Math.max(transferInterval, Math.min(minimum, dynamicMax));
-            }
+            transferInterval = createLazyTick$dynamicInterval(control, transferInterval);
         }
         CLT$FunnelDelayTick++;
         if ((mode == Funnel.Mode.EXTRACT || mode == Funnel.Mode.PUSHING_TO_BELT)

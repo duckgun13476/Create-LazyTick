@@ -93,7 +93,9 @@ rows, each using the configured percentage cycle (by default `0`, `25`, `50`,
 
 - **Dynamic control** sets the ceiling for adaptive backoff, as a percentage of
   that machine family's configured maximum delay. The interval may vary below
-  that ceiling as the machine's state changes.
+  that ceiling as the machine's state changes. For funnels, the default
+  `funnel_delay_min = 0` keeps Create's extraction cooldown as the minimum.
+  A lower dynamic ceiling removes extra waiting without speeding up extraction.
 - **Forced control** sets one fixed interval, also as a percentage of the
   configured maximum. It overrides dynamic backoff while selected.
 - **Forced `0%`** keeps the machine at full speed and disables CLT optimization

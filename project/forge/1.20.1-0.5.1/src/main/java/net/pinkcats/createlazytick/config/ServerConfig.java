@@ -127,8 +127,9 @@ public class ServerConfig {
                 .comment("max delay tick if funnel is rest")
                 .defineInRange("funnel_delay_max", 60, 20, Integer.MAX_VALUE);
         FUNNEL_DELAY_MIN = BUILDER
-                .comment("Minimum dynamic funnel extraction interval in ticks, capped by the funnel's dynamic maximum.",
-                        "0 (default) follows Create's defaultExtractionTimer. Positive values set a custom minimum.",
+                .comment("Minimum dynamic funnel extraction interval in ticks.",
+                        "0 (default) keeps Create's defaultExtractionTimer even if the dynamic cap is lower.",
+                        "Positive values request a custom minimum. The cap limits extra waiting, not the native floor.",
                         "Higher values can slow item transfer. Fixed mode is unaffected.")
                 .defineInRange("funnel_delay_min", 0, 0, Integer.MAX_VALUE);
 

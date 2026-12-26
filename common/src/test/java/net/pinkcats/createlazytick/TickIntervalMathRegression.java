@@ -24,6 +24,16 @@ public final class TickIntervalMathRegression {
             }
         }
 
+        // Create timer 8, dynamic cap 5: reset and a failed attempt must agree.
+        equal(8, TickIntervalMath.funnelInterval(8, 8, 0, 20, 25));
+        equal(8, TickIntervalMath.funnelInterval(5, 8, 0, 20, 25));
+        equal(8, TickIntervalMath.funnelInterval(20, 8, 20, 20, 25));
+        equal(8, TickIntervalMath.funnelInterval(1, 8, 0, 20, 100));
+        equal(12, TickIntervalMath.funnelInterval(8, 8, 12, 20, 100));
+        equal(10, TickIntervalMath.funnelInterval(20, 8, 12, 20, 50));
+        equal(4, TickIntervalMath.funnelInterval(1, 8, 4, 20, 100));
+        equal(20, TickIntervalMath.funnelInterval(30, 8, 0, 20, 0));
+        equal(9, TickIntervalMath.funnelInterval(9, 8, 0, 20, 100));
         int max = Integer.MAX_VALUE;
         for (int current : new int[]{1, 60, 1000000000, 1952257862, 2000000000, max}) {
             equal((int) Math.min((long) max, current + Math.max(1L, current / 10)),
