@@ -5,8 +5,10 @@ import com.simibubi.create.content.processing.basin.BasinOperatingBlockEntity;
 import com.simibubi.create.content.processing.basin.BasinRecipe;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import com.simibubi.create.foundation.blockEntity.SyncedBlockEntity;
+import com.simibubi.create.foundation.blockEntity.behaviour.simple.DeferralBehaviour;
 import it.unimi.dsi.fastutil.ints.IntSet;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
@@ -15,10 +17,13 @@ import net.pinkcats.createlazytick.bridge.Basin.BasinRecipeCacheKey;
 import net.pinkcats.createlazytick.bridge.Basin.BasinRecipeIndex;
 import net.pinkcats.createlazytick.bridge.Basin.BasinStateSnapshot;
 import net.pinkcats.createlazytick.bridge.Basin.IBasinOptimization;
+import net.pinkcats.createlazytick.bridge.Basin.ICltFastBasinUpdater;
 import net.pinkcats.createlazytick.config.ServerConfig;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -31,13 +36,32 @@ import java.util.Optional;
 import static net.pinkcats.createlazytick.bridge.Basin.BasinRecipeIndex.isBasinOptimizationSafe;
 
 @Mixin(value = BasinOperatingBlockEntity.class)
-public abstract class BasinOperatingLazyTickMixin {
+public abstract class BasinOperatingLazyTickMixin implements ICltFastBasinUpdater {
     @Unique
     private static final int clt$MAX_RECIPE_CACHE = 5;
     @Unique
     private static final int clt$MAX_CANDIDATES_PER_KEY = 5;
     @Unique
     private static final int clt$STALE_RETRY_WINDOW = 5;
+
+    @Unique
+    private static final ClassValue<Boolean> CLT$SAME_UPDATE_BASIN = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            Class<?> c = type;
+            while (c != null && c != BasinOperatingBlockEntity.class) {
+                try {
+                    c.getDeclaredMethod("updateBasin");
+                    return Boolean.FALSE;
+                } catch (NoSuchMethodException ignored) {
+                }
+                c = c.getSuperclass();
+            }
+            return Boolean.TRUE;
+        }
+    };
+
+    @Shadow(remap = false) public DeferralBehaviour basinChecker;
 
     @Shadow(remap = false) protected abstract Optional<BasinBlockEntity> getBasin();
     @Shadow(remap = false) protected abstract boolean isRunning();
@@ -57,6 +81,29 @@ public abstract class BasinOperatingLazyTickMixin {
 
     @Unique
     private float clt$lastSpeed = 0f;
+
+    @Unique
+    private BlockPos clt$cachedBasinPos;
+
+    @WrapOperation(
+            method = "getBasin",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/core/BlockPos;below(I)Lnet/minecraft/core/BlockPos;"
+            ),
+            remap = false
+    )
+    private BlockPos clt$cachedBelowTwo(BlockPos pos, int distance, Operation<BlockPos> original) {
+        if (distance == 2) {
+            BlockPos cached = this.clt$cachedBasinPos;
+            if (cached == null) {
+                cached = original.call(pos, 2);
+                this.clt$cachedBasinPos = cached;
+            }
+            return cached;
+        }
+        return original.call(pos, distance);
+    }
 
     @Unique
     private List<Recipe<?>> clt$asMutableSingleRecipeList(Recipe<?> recipe) {
@@ -211,58 +258,60 @@ public abstract class BasinOperatingLazyTickMixin {
         return false;
     }
 
-    @Inject(remap = false, method = "updateBasin", at = @At("HEAD"), cancellable = true)
-    private void clt$onUpdateBasin(CallbackInfoReturnable<Boolean> cir) {
+    @Override
+    public boolean clt$isBasinChecker(DeferralBehaviour behaviour) {
+        return behaviour == this.basinChecker;
+    }
+
+    @Override
+    public int clt$tryFastUpdateBasin() {
         if (!ServerConfig.getEnableLazyTick()
                 || !ServerConfig.getEnableLazyBasin()
-                || !isBasinOptimizationSafe) return;
+                || !isBasinOptimizationSafe
+                || !CLT$SAME_UPDATE_BASIN.get(this.getClass())) {
+            return -1;
+        }
 
-        if (isRunning()) return;
+        if (isRunning()) return -1;
 
-        KineticBlockEntity operator = (KineticBlockEntity) (Object) this;
-        float currentSpeed = operator.getSpeed();
+        float currentSpeed = ((KineticBlockEntity) (Object) this).getSpeed();
         if (clt$lastSpeed == 0f && currentSpeed != 0f) {
             clt$cachedSnapshot = null;
             clt$staleRetryBudget = 0;
             clt$awaitingStaleRetryResult = false;
         }
         clt$lastSpeed = currentSpeed;
-        if (currentSpeed == 0f || !operator.isSpeedRequirementFulfilled()
-                || operator.getLevel() == null || operator.getLevel().isClientSide) return;
 
         Optional<BasinBlockEntity> basinOpt = getBasin();
-        if (basinOpt.isEmpty()) return;
+        if (basinOpt.isEmpty()) return -1;
         BasinBlockEntity basin = basinOpt.get();
 
         if (!((IBasinOptimization) basin).clt$isOutputBufferEmpty()) {
             clt$cachedSnapshot = null;
             clt$staleRetryBudget = 0;
             clt$awaitingStaleRetryResult = false;
-            return;
+            return -1;
         }
 
         if (!basin.canContinueProcessing()) {
             clt$cachedSnapshot = null;
             clt$staleRetryBudget = 0;
             clt$awaitingStaleRetryResult = false;
-            return;
+            return -1;
         }
 
-        BasinStateSnapshot currentSnapshot = new BasinStateSnapshot(basin);
-        BasinRecipeCacheKey currentKey = new BasinRecipeCacheKey(basin);
         boolean staleCachedRecipe = false;
         boolean forceRetryAfterStale = false;
 
         if (currentRecipe != null) {
             if (BasinRecipe.match(basin, currentRecipe)) {
-                clt$rememberRecipe(currentKey, currentRecipe);
+                clt$rememberRecipe(new BasinRecipeCacheKey(basin), currentRecipe);
                 clt$cachedSnapshot = null;
                 clt$staleRetryBudget = 0;
                 clt$awaitingStaleRetryResult = false;
                 startProcessingBasin();
                 clt$sendData();
-                cir.setReturnValue(true);
-                return;
+                return 1;
             }
 
             staleCachedRecipe = true;
@@ -271,21 +320,27 @@ public abstract class BasinOperatingLazyTickMixin {
             currentRecipe = null;
         }
 
+        // Zero-allocation fast path when idle basin state has not changed at all
+        if (!staleCachedRecipe && clt$cachedSnapshot != null && clt$staleRetryBudget == 0
+                && clt$cachedSnapshot.matchesBasin(basin)) {
+            return 1;
+        }
+
+        BasinStateSnapshot currentSnapshot = new BasinStateSnapshot(basin);
+
         if (clt$cachedSnapshot != null) {
             if (!staleCachedRecipe && clt$cachedSnapshot.equals(currentSnapshot)) {
                 if (clt$staleRetryBudget > 0) {
                     forceRetryAfterStale = true;
                 } else {
-                    cir.setReturnValue(true);
-                    return;
+                    return 1;
                 }
             }
 
             boolean shouldWake = clt$couldTriggerNewRecipe(clt$cachedSnapshot, currentSnapshot);
             if (!staleCachedRecipe && !shouldWake && !forceRetryAfterStale) {
                 clt$cachedSnapshot = currentSnapshot;
-                cir.setReturnValue(true);
-                return;
+                return 1;
             }
         }
 
@@ -293,6 +348,7 @@ public abstract class BasinOperatingLazyTickMixin {
             clt$staleRetryBudget--;
         }
         clt$cachedSnapshot = currentSnapshot;
+        return -1;
     }
 
     @Inject(method = "getMatchingRecipes", at = @At("HEAD"), cancellable = true, remap = false)
@@ -305,7 +361,6 @@ public abstract class BasinOperatingLazyTickMixin {
         if (basinOpt.isEmpty()) return;
         BasinBlockEntity basin = basinOpt.get();
 
-        BasinStateSnapshot currentSnapshot = new BasinStateSnapshot(basin);
         BasinRecipeCacheKey currentKey = new BasinRecipeCacheKey(basin);
 
         if (currentRecipe != null && BasinRecipe.match(basin, currentRecipe)) {

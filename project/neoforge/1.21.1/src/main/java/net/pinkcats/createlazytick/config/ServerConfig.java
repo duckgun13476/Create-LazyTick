@@ -145,9 +145,8 @@ public class ServerConfig {
                 .comment("max delay tick if funnel is rest")
                 .defineInRange("funnel_delay_max", 60, 20, Integer.MAX_VALUE);
         FUNNEL_DELAY_MIN = BUILDER
-                .comment("Minimum dynamic funnel extraction interval in ticks.",
-                        "0 (default) keeps Create's defaultExtractionTimer even if the dynamic cap is lower.",
-                        "Positive values request a custom minimum. The cap limits extra waiting, not the native floor.",
+                .comment("Minimum dynamic funnel extraction interval in ticks, capped by the funnel's dynamic maximum.",
+                        "0 (default) follows Create's defaultExtractionTimer. Positive values set a custom minimum.",
                         "Higher values can slow item transfer. Fixed mode is unaffected.")
                 .defineInRange("funnel_delay_min", 0, 0, Integer.MAX_VALUE);
 
@@ -403,115 +402,197 @@ public class ServerConfig {
     }
 
     // ==========================================
+    // Primitive Cache (refreshed on config load/reload)
+    // ==========================================
+    private static volatile boolean cEnableLazyTick = true;
+    private static volatile boolean cEnableInfoLog = true;
+    private static volatile boolean cEnableDebugLog = false;
+    private static volatile int cGlobalCacheRecordDelay = 40;
+    private static volatile boolean cEnableLazyFluid = true;
+    private static volatile int cFluidDelayMax = 5;
+    private static volatile boolean cEnableLazyFunnel = true;
+    private static volatile boolean cEnableFunnelOverclock = false;
+    private static volatile int cFunnelDelayMax = 60;
+    private static volatile int cFunnelDelayMin = 0;
+    private static volatile boolean cEnableLazyChute = true;
+    private static volatile int cChuteDelayMax = 60;
+    private static volatile int cChuteFailedPullRetryTicks = 8;
+    private static volatile boolean cEnableLazyBelt = true;
+    private static volatile int cBeltDelayMax = 60;
+    private static volatile boolean cEnableLazyBeltStalledPassengers = true;
+    private static volatile int cBeltStalledPassengerInterval = 5;
+    private static volatile boolean cEnableLazyDepot = true;
+    private static volatile int cDepotDelayMax = 60;
+    private static volatile boolean cEnableLazySaw = true;
+    private static volatile int cSawDelayMax = 60;
+    private static volatile int cSawBlockedOutputRetryMin = 1;
+    private static volatile boolean cEnableCacheSaw = true;
+    private static volatile int cSawCacheMax = 60;
+    private static volatile boolean cEnableLazyBasin = true;
+    private static volatile boolean cEnableLazyItemDrain = true;
+    private static volatile int cItemDrainDelayMax = 60;
+    private static volatile boolean cEnableCacheDeployer = true;
+    private static volatile boolean cEnableCacheSpout = true;
+    private static volatile int cSpoutCacheMax = 500;
+    private static volatile boolean cEnableCacheCrafter = true;
+    private static volatile boolean cEnableCacheCrafterDebugger = false;
+    private static volatile int cCrafterGlobalCacheMax = 500;
+    private static volatile boolean cEnableLazyCrafterRedstone = true;
+    private static volatile int cCrafterRedstoneDelayMax = 15;
+    private static volatile boolean cEnableLazyFactoryGauge = true;
+    private static volatile int cFactoryGaugeStableDelayMax = 60;
+    private static volatile boolean cEnableLazyArm = true;
+    private static volatile int cArmDelayMax = 60;
+    private static volatile int cArmWeakDelayMax = 10;
+    private static volatile boolean cClockModeDefaultDynamic = true;
+
+    public static void bake() {
+        if (!SPEC.isLoaded()) return;
+        cEnableLazyTick = ENABLE_LAZY_TICK.get();
+        cEnableInfoLog = ENABLE_INFO_LOG.get();
+        cEnableDebugLog = ENABLE_DEBUG_LOG.get();
+        cGlobalCacheRecordDelay = GLOBAL_CACHE_RECORD_DELAY.get();
+        cEnableLazyFluid = ENABLE_LAZY_FLUID.get();
+        cFluidDelayMax = FLUID_DELAY_MAX.get();
+        cEnableLazyFunnel = ENABLE_LAZY_FUNNEL.get();
+        cEnableFunnelOverclock = ENABLE_FUNNEL_OVERCLOCK.get();
+        cFunnelDelayMax = FUNNEL_DELAY_MAX.get();
+        cFunnelDelayMin = FUNNEL_DELAY_MIN.get();
+        cEnableLazyChute = ENABLE_LAZY_CHUTE.get();
+        cChuteDelayMax = CHUTE_DELAY_MAX.get();
+        cChuteFailedPullRetryTicks = CHUTE_FAILED_PULL_RETRY_TICKS.get();
+        cEnableLazyBelt = ENABLE_LAZY_BELT.get();
+        cBeltDelayMax = BELT_DELAY_MAX.get();
+        cEnableLazyBeltStalledPassengers = ENABLE_LAZY_BELT_STALLED_PASSENGERS.get();
+        cBeltStalledPassengerInterval = BELT_STALLED_PASSENGER_INTERVAL.get();
+        cEnableLazyDepot = ENABLE_LAZY_DEPOT.get();
+        cDepotDelayMax = DEPOT_DELAY_MAX.get();
+        cEnableLazySaw = ENABLE_LAZY_SAW.get();
+        cSawDelayMax = SAW_DELAY_MAX.get();
+        cSawBlockedOutputRetryMin = SAW_BLOCKED_OUTPUT_RETRY_MIN.get();
+        cEnableCacheSaw = ENABLE_CACHE_SAW.get();
+        cSawCacheMax = SAW_CACHE_MAX.get();
+        cEnableLazyBasin = ENABLE_LAZY_BASIN.get();
+        cEnableLazyItemDrain = ENABLE_LAZY_ITEM_DRAIN.get();
+        cItemDrainDelayMax = ITEM_DRAIN_DELAY_MAX.get();
+        cEnableCacheDeployer = ENABLE_CACHE_DEPLOYER.get();
+        cEnableCacheSpout = ENABLE_CACHE_SPOUT.get();
+        cSpoutCacheMax = SPOUT_CACHE_MAX.get();
+        cEnableCacheCrafter = ENABLE_CACHE_CRAFTER.get();
+        cEnableCacheCrafterDebugger = ENABLE_CACHE_CRAFTER_DEBUGGER.get();
+        cCrafterGlobalCacheMax = CRAFTER_GLOBAL_CACHE_MAX.get();
+        cEnableLazyCrafterRedstone = ENABLE_LAZY_CRAFTER_REDSTONE.get();
+        cCrafterRedstoneDelayMax = CRAFTER_REDSTONE_DELAY_MAX.get();
+        cEnableLazyFactoryGauge = ENABLE_LAZY_FACTORY_GAUGE.get();
+        cFactoryGaugeStableDelayMax = FACTORY_GAUGE_STABLE_DELAY_MAX.get();
+        cEnableLazyArm = ENABLE_LAZY_ARM.get();
+        cArmDelayMax = ARM_DELAY_MAX.get();
+        cArmWeakDelayMax = ARM_WEAK_DELAY_MAX.get();
+        cClockModeDefaultDynamic = CLOCK_MODE_DEFAULT_DYNAMIC.get();
+    }
+
+    // ==========================================
     // Public Access Methods
     // ==========================================
 
     public static boolean getEnableLazyTick() {
-        return ENABLE_LAZY_TICK.get();
+        return cEnableLazyTick;
     }
 
     public static int getGlobalCacheRecordDelay() {
-        return GLOBAL_CACHE_RECORD_DELAY.get();
+        return cGlobalCacheRecordDelay;
     }
 
     public static boolean getEnableInfoLog() {
-        try {
-            return ENABLE_INFO_LOG.get();
-        } catch (IllegalStateException ignored) {
-            return true;
-        }
+        return cEnableInfoLog;
     }
 
     public static boolean getEnableDebugLog() {
-        try {
-            return ENABLE_DEBUG_LOG.get();
-        } catch (IllegalStateException ignored) {
-            return false;
-        }
+        return cEnableDebugLog;
     }
 
     public static boolean getEnableLazyFluid() {
-        return ENABLE_LAZY_FLUID.get();
+        return cEnableLazyFluid;
     }
 
     public static int getFluidDelayMax() {
-        return FLUID_DELAY_MAX.get();
+        return cFluidDelayMax;
     }
 
     public static boolean getEnableLazyFunnel() {
-        return ENABLE_LAZY_FUNNEL.get();
+        return cEnableLazyFunnel;
     }
 
     public static boolean getEnableFunnelOverclock() {
-        return ENABLE_FUNNEL_OVERCLOCK.get();
+        return cEnableFunnelOverclock;
     }
 
     public static int getFunnelDelayMax() {
-        return FUNNEL_DELAY_MAX.get();
+        return cFunnelDelayMax;
     }
 
     public static int getFunnelDelayMin() {
-        return FUNNEL_DELAY_MIN.get();
+        return cFunnelDelayMin;
     }
 
     public static boolean getEnableLazyChute() {
-        return ENABLE_LAZY_CHUTE.get();
+        return cEnableLazyChute;
     }
 
     public static int getChuteDelayMax() {
-        return CHUTE_DELAY_MAX.get();
+        return cChuteDelayMax;
     }
 
     public static int getChuteFailedPullRetryTicks() {
-        return CHUTE_FAILED_PULL_RETRY_TICKS.get();
+        return cChuteFailedPullRetryTicks;
     }
 
     public static boolean getEnableLazyBelt() {
-        return ENABLE_LAZY_BELT.get();
+        return cEnableLazyBelt;
     }
 
     public static int getBeltDelayMax() {
-        return BELT_DELAY_MAX.get();
+        return cBeltDelayMax;
     }
 
     public static boolean getEnableLazyBeltStalledPassengers() {
-        return ENABLE_LAZY_BELT_STALLED_PASSENGERS.get();
+        return cEnableLazyBeltStalledPassengers;
     }
 
     public static int getBeltStalledPassengerInterval() {
-        return BELT_STALLED_PASSENGER_INTERVAL.get();
+        return cBeltStalledPassengerInterval;
     }
 
     public static boolean getEnableLazyDepot() {
-        return ENABLE_LAZY_DEPOT.get();
+        return cEnableLazyDepot;
     }
 
     public static int getDepotDelayMax() {
-        return DEPOT_DELAY_MAX.get();
+        return cDepotDelayMax;
     }
 
     public static boolean getEnableLazySaw() {
-        return ENABLE_LAZY_SAW.get();
+        return cEnableLazySaw;
     }
 
     public static int getSawDelayMax() {
-        return SAW_DELAY_MAX.get();
+        return cSawDelayMax;
     }
 
     public static int getSawBlockedOutputRetryMin() {
-        return SAW_BLOCKED_OUTPUT_RETRY_MIN.get();
+        return cSawBlockedOutputRetryMin;
     }
 
     public static boolean getEnableCacheSaw() {
-        return ENABLE_CACHE_SAW.get();
+        return cEnableCacheSaw;
     }
 
     public static int getSawCacheMax() {
-        return SAW_CACHE_MAX.get();
+        return cSawCacheMax;
     }
 
     public static boolean getEnableLazyBasin() {
-        return ENABLE_LAZY_BASIN.get();
+        return cEnableLazyBasin;
     }
 
     public static List<? extends String> getExtraBasinRelatedRecipeTypes() {
@@ -519,59 +600,59 @@ public class ServerConfig {
     }
 
     public static boolean getEnableLazyItemDrain() {
-        return ENABLE_LAZY_ITEM_DRAIN.get();
+        return cEnableLazyItemDrain;
     }
 
     public static int getItemDrainDelayMax() {
-        return ITEM_DRAIN_DELAY_MAX.get();
+        return cItemDrainDelayMax;
     }
 
     public static boolean getEnableCacheDeployer() {
-        return ENABLE_CACHE_DEPLOYER.get();
+        return cEnableCacheDeployer;
     }
 
     public static boolean getEnableCacheSpout() {
-        return ENABLE_CACHE_SPOUT.get();
+        return cEnableCacheSpout;
     }
 
     public static int getSpoutCacheMax() {
-        return SPOUT_CACHE_MAX.get();
+        return cSpoutCacheMax;
     }
 
     public static boolean getEnableCacheCrafter() {
-        return ENABLE_CACHE_CRAFTER.get();
+        return cEnableCacheCrafter;
     }
 
     public static boolean getEnableCacheCrafterDebugger() {
-        return ENABLE_CACHE_CRAFTER_DEBUGGER.get();
+        return cEnableCacheCrafterDebugger;
     }
 
     public static int getCrafterGlobalCacheMax() {
-        return CRAFTER_GLOBAL_CACHE_MAX.get();
+        return cCrafterGlobalCacheMax;
     }
 
     public static boolean getEnableLazyCrafterRedstone() {
-        return ENABLE_LAZY_CRAFTER_REDSTONE.get();
+        return cEnableLazyCrafterRedstone;
     }
 
     public static int getCrafterRedstoneDelayMax() {
-        return CRAFTER_REDSTONE_DELAY_MAX.get();
+        return cCrafterRedstoneDelayMax;
     }
 
     public static boolean getEnableLazyFactoryGauge() {
-        return ENABLE_LAZY_FACTORY_GAUGE.get();
+        return cEnableLazyFactoryGauge;
     }
 
     public static int getFactoryGaugeStableDelayMax() {
-        return FACTORY_GAUGE_STABLE_DELAY_MAX.get();
+        return cFactoryGaugeStableDelayMax;
     }
 
     public static boolean getEnableLazyArm() {
-        return ENABLE_LAZY_ARM.get();
+        return cEnableLazyArm;
     }
 
     public static int getArmDelayMax() {
-        return ARM_DELAY_MAX.get();
+        return cArmDelayMax;
     }
 
     public static List<? extends String> getArmIgnoreLazytickList() {
@@ -583,7 +664,7 @@ public class ServerConfig {
     }
 
     public static int getArmWeakDelayMax() {
-        return ARM_WEAK_DELAY_MAX.get();
+        return cArmWeakDelayMax;
     }
 
     public static List<? extends Integer> getClockModeSequence() {
@@ -591,6 +672,6 @@ public class ServerConfig {
     }
 
     public static boolean getClockModeDefaultDynamic() {
-        return CLOCK_MODE_DEFAULT_DYNAMIC.get();
+        return cClockModeDefaultDynamic;
     }
 }

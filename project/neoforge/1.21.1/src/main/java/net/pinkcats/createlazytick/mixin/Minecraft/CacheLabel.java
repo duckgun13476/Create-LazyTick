@@ -3,6 +3,7 @@ package net.pinkcats.createlazytick.mixin.Minecraft;
 import net.minecraft.server.MinecraftServer;
 import net.pinkcats.createlazytick.bridge.Crafter.CrafterCacheStats;
 import net.pinkcats.createlazytick.config.ServerConfig;
+import net.pinkcats.createlazytick.helper.util.CltTickerParking;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -57,6 +58,9 @@ public class CacheLabel {
 
     @Inject(method = "tickServer", at = @At("HEAD"), remap = false)
     private void tickServer(BooleanSupplier hasTimeLeft, CallbackInfo ci) {
+        if (!ServerConfig.getEnableLazyTick()) {
+            CltTickerParking.wakeAll();
+        }
         createLazyTick$tick++;
         if (createLazyTick$tick > ServerConfig.getGlobalCacheRecordDelay()){
             createLazyTick$tick = 0;

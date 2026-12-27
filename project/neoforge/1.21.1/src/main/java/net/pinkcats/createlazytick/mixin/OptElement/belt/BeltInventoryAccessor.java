@@ -25,6 +25,6 @@ public interface BeltInventoryAccessor {
     @Accessor(value = "items")
     List<TransportedItemStack> getItems();
 
-
-
+    @Accessor(value = "lazyClientItem")
+    TransportedItemStack clt$getLazyClientItem();
 }

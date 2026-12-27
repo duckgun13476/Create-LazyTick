@@ -104,9 +104,10 @@ public abstract class DeployerRecipeMixin {
         // 4. Blacklisted recipes stay on Create's original lookup path.
         if (lazytick$isBlacklisted) return;
 
-        // 5. Prevent stale ordinary cache entries from bypassing the safety checks.
-        Recipe<?> recipeEntity = lazytick$cachedRecipe == null ? null : lazytick$cachedRecipe.value();
-        if (RecipeCacheTool.isDangerousSARecipe(stack, recipeEntity, be.getLevel())) {
+        // 5. Ordinary cached entries were already validated by isDangerousSARecipe() on insert,
+        // and step 3 confirmed stack matches lazytick$cachedTargetStack (including all components).
+        // Only re-check if the stack carries custom components that might be sequenced assembly.
+        if (hasTag && RecipeCacheTool.isSequencedAssemblyItem(stack)) {
             this.lazytick$clearCache();
             return;
         }

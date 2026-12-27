@@ -24,8 +24,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -64,9 +64,10 @@ public abstract class ArmLazyTickMixin extends SmartBlockEntity {
     private static final int REVALIDATE_INTERVAL = 200;
 
     // 静态存储解析后的 Block 对象，所有机械臂实例共享。
-    // 相比存储 String，这消除了运行时的 ForgeRegistries.getKey() 反查和 res.toString() 开销。
-    @Unique private static Set<ResourceLocation> createLazyTick$cachedIgnoreBlocks = null;
-    @Unique private static Set<ResourceLocation> createLazyTick$cachedWeakBlocks = null;
+    // 相比存储 ResourceLocation，这彻底消除了运行时的 BuiltInRegistries.BLOCK.getKey() 反查开销。
+    @Unique private static Set<Block> createLazyTick$cachedIgnoreBlocks = null;
+    @Unique private static Set<Block> createLazyTick$cachedWeakBlocks = null;
+    @Unique private static Set<Block> createLazyTick$cachedAlwaysActiveBlocks = null;
     @Unique private static boolean createLazyTick$configCacheNeedsRebuild = false;
 
     /**
@@ -86,14 +87,21 @@ public abstract class ArmLazyTickMixin extends SmartBlockEntity {
     // 该操作较慢，但仅在首次运行或重载配置时执行一次。
     @Unique
     private void createLazyTick$rebuildCaches() {
-        createLazyTick$cachedIgnoreBlocks = new HashSet<>();
-        createLazyTick$cachedWeakBlocks = new HashSet<>();
+        ReferenceOpenHashSet<Block> ignoreSet = new ReferenceOpenHashSet<>();
+        ReferenceOpenHashSet<Block> weakSet = new ReferenceOpenHashSet<>();
+        ReferenceOpenHashSet<Block> compatSet = new ReferenceOpenHashSet<>();
+
+        for (ResourceLocation loc : createLazyTick$alwaysActiveCompatBlocks) {
+            if (BuiltInRegistries.BLOCK.containsKey(loc)) {
+                compatSet.add(BuiltInRegistries.BLOCK.get(loc));
+            }
+        }
 
         // 解析忽略列表
         for (String id : ServerConfig.getArmIgnoreLazytickList()) {
             ResourceLocation loc = DropResourceLocation(id);
             if (BuiltInRegistries.BLOCK.containsKey(loc)) {
-                createLazyTick$cachedIgnoreBlocks.add(loc);
+                ignoreSet.add(BuiltInRegistries.BLOCK.get(loc));
             }
         }
 
@@ -101,10 +109,13 @@ public abstract class ArmLazyTickMixin extends SmartBlockEntity {
         for (String id : ServerConfig.getArmWeakLazytickList()) {
             ResourceLocation loc = DropResourceLocation(id);
             if (BuiltInRegistries.BLOCK.containsKey(loc)) {
-                createLazyTick$cachedWeakBlocks.add(loc);
+                weakSet.add(BuiltInRegistries.BLOCK.get(loc));
             }
         }
 
+        createLazyTick$cachedAlwaysActiveBlocks = compatSet;
+        createLazyTick$cachedIgnoreBlocks = ignoreSet;
+        createLazyTick$cachedWeakBlocks = weakSet;
     }
 
     // 维护缓存配置名单有效性
@@ -129,15 +140,15 @@ public abstract class ArmLazyTickMixin extends SmartBlockEntity {
     // 判断方块是否在配置列表中
     // 直接对比 Block 对象的引用 (HashSet.contains),避免字符串类转换又查询的操作
     @Unique
-    private boolean createLazyTick$isBlockInConfig(Block block, Set<ResourceLocation> configSet) {
-        if (block == null || configSet == null || configSet.isEmpty()) return false;
-        ResourceLocation blockId = BuiltInRegistries.BLOCK.getKey(block);
-        return configSet.contains(blockId);
+    private boolean createLazyTick$isBlockInConfig(Block block, Set<Block> configSet) {
+        return block != null && configSet != null && !configSet.isEmpty() && configSet.contains(block);
     }
 
     @Unique
     private boolean createLazyTick$isAlwaysActiveCompatBlock(Block block) {
-        return block != null && createLazyTick$alwaysActiveCompatBlocks.contains(BuiltInRegistries.BLOCK.getKey(block));
+        return block != null && createLazyTick$cachedAlwaysActiveBlocks != null
+                && !createLazyTick$cachedAlwaysActiveBlocks.isEmpty()
+                && createLazyTick$cachedAlwaysActiveBlocks.contains(block);
     }
 
     // 扫描逻辑
@@ -196,6 +207,8 @@ public abstract class ArmLazyTickMixin extends SmartBlockEntity {
         this.createLazyTick$ignoreLazy = foundIgnore;
         this.createLazyTick$weakLazy = foundWeak;
 
+        createLazyTick$control().lazytick$setExtraData(ArmExtraDataTool.packArmData(foundIgnore, foundWeak));
+
         if ((foundIgnore && !oldIgnore) || (foundWeak && !oldWeak)) {
             this.createLazyTick$resetDelayTick();
         }
@@ -232,8 +245,6 @@ public abstract class ArmLazyTickMixin extends SmartBlockEntity {
                 this.level, this.worldPosition, createLazyTick$control().createLazyTick$getCurrentSuperTick(), ServerConfig.getArmDelayMax());
 
         ScanBlockType_Schedule.RandomTick();
-
-        createLazyTick$control().lazytick$setExtraData(ArmExtraDataTool.packArmData(createLazyTick$ignoreLazy, createLazyTick$weakLazy));
         /*if(!level.isClientSide()) {
             System.out.println("Arm:" + createLazyTick$armTick + "|" + this.createLazyTick$getLazyTickInterval());
         }*/

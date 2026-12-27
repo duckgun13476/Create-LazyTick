@@ -100,6 +100,7 @@ public class RecipeCacheTool {
 
     public static boolean isSequencedAssemblyItem(ItemStack input) {
         if (input == null || input.isEmpty()) return false;
+        if (input.getComponentsPatch().isEmpty()) return false;
 
         CustomData customData = input.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY);
         if (customData.contains("SequencedAssembly")) {

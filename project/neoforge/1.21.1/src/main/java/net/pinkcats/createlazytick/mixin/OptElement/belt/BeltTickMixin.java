@@ -14,6 +14,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import net.pinkcats.createlazytick.bridge.Create.ISmartBlockEntityControl;
 import net.pinkcats.createlazytick.config.ServerConfig;
 import net.pinkcats.createlazytick.compat.createphantom.PhantomBeltCompat;
@@ -83,6 +84,40 @@ public class BeltTickMixin {
     private int CLT$HasItemCount = 0;
     @Unique
     private int CLT$LastItemListSize = 0;
+    @Unique
+    private BlockPos clt$endPosPositive;
+    @Unique
+    private BlockPos clt$endPosNegative;
+    @Unique
+    private int clt$cachedEndBeltLength = -1;
+    @Unique
+    private BlockState clt$cachedEndState;
+
+    @Unique
+    private BlockPos clt$getEndPosition(BeltBlockEntity belt) {
+        BlockState state = belt.getBlockState();
+        if (this.clt$cachedEndBeltLength != belt.beltLength || this.clt$cachedEndState != state) {
+            this.clt$cachedEndBeltLength = belt.beltLength;
+            this.clt$cachedEndState = state;
+            this.clt$endPosPositive = null;
+            this.clt$endPosNegative = null;
+        }
+        if (beltMovementPositive) {
+            BlockPos p = this.clt$endPosPositive;
+            if (p == null) {
+                p = BeltHelper.getPositionForOffset(belt, belt.beltLength);
+                this.clt$endPosPositive = p;
+            }
+            return p;
+        } else {
+            BlockPos p = this.clt$endPosNegative;
+            if (p == null) {
+                p = BeltHelper.getPositionForOffset(belt, -1);
+                this.clt$endPosNegative = p;
+            }
+            return p;
+        }
+    }
 
     @Inject(method = "tick" ,at=@At("HEAD" ),cancellable = true,remap = false)
     public void tick(CallbackInfo ci) {
@@ -141,6 +176,20 @@ public class BeltTickMixin {
             return;
         }
 
+        // Fast-path completely empty belt: keep direction flag synced without allocating iterator or querying blockstate
+        if (items.isEmpty()) {
+            if (beltMovementPositive != belt.getDirectionAwareBeltMovementSpeed() > 0) {
+                beltMovementPositive = !beltMovementPositive;
+                belt.notifyUpdate();
+            }
+            if (CLT$HasItemCount != 0) {
+                CLT$HasItemCount = 0;
+                createLazyTick$resetDelayCounters();
+            }
+            ci.cancel();
+            return;
+        }
+
         // Reverse item collection if belt just reversed
         if (beltMovementPositive != belt.getDirectionAwareBeltMovementSpeed() > 0) {
             beltMovementPositive = !beltMovementPositive;
@@ -168,6 +217,7 @@ public class BeltTickMixin {
 
         // resolve ending only when items will reach it this tick
         BeltEum.Ending ending = BeltEum.Ending.UNRESOLVED;
+        DirectBeltInputBehaviour resolvedInputBehaviour = null;
 
         // Loop over items
         int count = 0;
@@ -222,9 +272,20 @@ public class BeltTickMixin {
             // Don't move beyond the edge
             float diffToEnd = beltMovementPositive ? belt.beltLength - currentPos : -currentPos;
             if (Math.abs(diffToEnd) < Math.abs(movement) + 1) {
-                if (ending == BeltEum.Ending.UNRESOLVED)
-                    ending = createLazyTick$resolveEnding();
-
+                if (ending == BeltEum.Ending.UNRESOLVED) {
+                    BlockPos endPos = clt$getEndPosition(belt);
+                    DirectBeltInputBehaviour candidate =
+                            BlockEntityBehaviour.get(world, endPos, DirectBeltInputBehaviour.TYPE);
+                    if (candidate != null) {
+                        resolvedInputBehaviour = candidate;
+                        ending = BeltEum.Ending.INSERT;
+                    } else if (world != null && BlockHelper.hasBlockSolidSide(world.getBlockState(endPos), world, endPos,
+                            movementFacing.getOpposite())) {
+                        ending = BeltEum.Ending.BLOCKED;
+                    } else {
+                        ending = BeltEum.Ending.EJECT;
+                    }
+                }
 
                 diffToEnd += beltMovementPositive ? -ending.margin : ending.margin;
             }
@@ -301,14 +362,16 @@ public class BeltTickMixin {
 
             // End reached
             int lastOffset = beltMovementPositive ? belt.beltLength - 1 : 0;
-            BlockPos nextPosition = BeltHelper.getPositionForOffset(belt, beltMovementPositive ? belt.beltLength : -1);
 
             if (ending == BeltEum.Ending.FUNNEL)
                 continue;
 
             if (ending == BeltEum.Ending.INSERT) {
-                DirectBeltInputBehaviour inputBehaviour =
-                        BlockEntityBehaviour.get(world, nextPosition, DirectBeltInputBehaviour.TYPE);
+                DirectBeltInputBehaviour inputBehaviour = resolvedInputBehaviour;
+                if (inputBehaviour == null) {
+                    BlockPos nextPosition = clt$getEndPosition(belt);
+                    inputBehaviour = BlockEntityBehaviour.get(world, nextPosition, DirectBeltInputBehaviour.TYPE);
+                }
                 if (inputBehaviour == null)
                     continue;
                 if (!inputBehaviour.canInsertFromSide(movementFacing))

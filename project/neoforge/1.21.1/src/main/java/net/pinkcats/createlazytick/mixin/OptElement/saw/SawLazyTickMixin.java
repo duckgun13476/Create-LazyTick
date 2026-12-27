@@ -1,18 +1,24 @@
 package net.pinkcats.createlazytick.mixin.OptElement.saw;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
+import com.simibubi.create.content.kinetics.saw.SawBlock;
 import com.simibubi.create.content.kinetics.saw.SawBlockEntity;
 import com.simibubi.create.content.processing.recipe.ProcessingInventory;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
 import net.pinkcats.createlazytick.adaptive.saw.SawFrequencyFunction;
 import net.pinkcats.createlazytick.config.ServerConfig;
 import net.pinkcats.createlazytick.diag.DiagnosticLog;
+import net.pinkcats.createlazytick.bridge.Create.ICltFastEmpty;
 import net.pinkcats.createlazytick.bridge.Create.ISmartBlockEntityControl;
 import net.pinkcats.createlazytick.helper.util.LazyTickLogic;
 import net.pinkcats.createlazytick.helper.NetworkSyncHelper;
+import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -23,11 +29,29 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(value = SawBlockEntity.class, remap = false)
 public abstract class SawLazyTickMixin extends KineticBlockEntity implements ISmartBlockEntityControl {
 
-    @Shadow(remap = false)
-    public ProcessingInventory inventory;
+    @Unique
+    private static final Vec3 CLT$VEC_POS_X = new Vec3(1, 0, 0);
+    @Unique
+    private static final Vec3 CLT$VEC_NEG_X = new Vec3(-1, 0, 0);
+    @Unique
+    private static final Vec3 CLT$VEC_POS_Z = new Vec3(0, 0, 1);
+    @Unique
+    private static final Vec3 CLT$VEC_NEG_Z = new Vec3(0, 0, -1);
+
+    @Unique
+    private static final ClassValue<Boolean> CLT$SAME_MOVEMENT_CLASS = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            try {
+                return type.getMethod("getItemMovementVec").getDeclaringClass() == SawBlockEntity.class;
+            } catch (NoSuchMethodException e) {
+                return Boolean.FALSE;
+            }
+        }
+    };
 
     @Shadow(remap = false)
-    protected abstract boolean canProcess();
+    public ProcessingInventory inventory;
 
     @Unique
     private int createLazyTick$sawTick = 0;
@@ -49,6 +73,13 @@ public abstract class SawLazyTickMixin extends KineticBlockEntity implements ISm
 
     @Unique
     private SawFrequencyFunction.State createLazyTick$inputSchedule = SawFrequencyFunction.State.initial();
+
+    @Unique
+    private boolean clt$isInventoryEmpty() {
+        return this.inventory instanceof ICltFastEmpty fast
+                ? fast.clt$isEmptyFast()
+                : this.inventory.isEmpty();
+    }
 
     @Unique
     private void createLazyTick$resetDelayTick() {
@@ -97,7 +128,7 @@ public abstract class SawLazyTickMixin extends KineticBlockEntity implements ISm
 
         createLazyTick$inventoryChanged = false;
         createLazyTick$outputAttempted = false;
-        if (inventory.isEmpty()) {
+        if (clt$isInventoryEmpty()) {
             int emptyResetTicks = (int) Math.min(Integer.MAX_VALUE, (long) ServerConfig.getSawDelayMax() * 2L);
             createLazyTick$adaptiveSchedule = SawFrequencyFunction.expireAfterEmptyIdle(
                     createLazyTick$adaptiveSchedule, level.getGameTime(), emptyResetTicks);
@@ -109,24 +140,30 @@ public abstract class SawLazyTickMixin extends KineticBlockEntity implements ISm
      * has no work to perform after its base tick.  {@code start(ItemStack)} below is the wake-up
      * edge for belt, capability, and entity input.
      */
-    @Inject(method = "tick", remap = false, at = @At(
-            value = "INVOKE",
-            target = "Lcom/simibubi/create/content/kinetics/saw/SawBlockEntity;canProcess()Z"), cancellable = true)
-    public void createLazyTick$gateEmptyInputIdle(CallbackInfo ci) {
-        if (!ServerConfig.getEnableLazyTick() || !ServerConfig.getEnableLazySaw()) return;
-        if (level == null || level.isClientSide || !canProcess()) return;
-
-        if (!inventory.isEmpty()) {
-            createLazyTick$idleInputTick = 0;
-            return;
+    @WrapOperation(
+            method = "tick",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/simibubi/create/content/kinetics/saw/SawBlockEntity;canProcess()Z"
+            ),
+            remap = false
+    )
+    private boolean createLazyTick$gateEmptyInputIdle(SawBlockEntity self, Operation<Boolean> original) {
+        boolean can = original.call(self);
+        if (!can || !ServerConfig.getEnableLazyTick() || !ServerConfig.getEnableLazySaw()) {
+            return can;
         }
-
+        if (level == null || level.isClientSide) {
+            return true;
+        }
+        if (!clt$isInventoryEmpty()) {
+            createLazyTick$idleInputTick = 0;
+            return true;
+        }
         createLazyTick$idleInputTick++;
         if (createLazyTick$idleInputTick < this.createLazyTick$getCurrentSuperTick()) {
-            ci.cancel();
-            return;
+            return false;
         }
-
         createLazyTick$idleInputTick = 0;
         int maxInterval = ServerConfig.getSawDelayMax();
         createLazyTick$inputSchedule = SawFrequencyFunction.onIdleProbe(createLazyTick$inputSchedule, maxInterval);
@@ -136,6 +173,30 @@ public abstract class SawLazyTickMixin extends KineticBlockEntity implements ISm
         if (ServerConfig.getEnableDebugLog()) {
             DiagnosticLog.saw(DiagnosticLog.Event.SAW_IDLE_PROBE, "pos=" + worldPosition.toShortString() + " interval=" + nextInterval);
         }
+        return true;
+    }
+
+    @WrapOperation(
+            method = "tick",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/simibubi/create/content/kinetics/saw/SawBlockEntity;getItemMovementVec()Lnet/minecraft/world/phys/Vec3;"
+            ),
+            remap = false
+    )
+    private Vec3 clt$cachedItemMovementVec(SawBlockEntity self, Operation<Vec3> original) {
+        if (ServerConfig.getEnableLazyTick() && CLT$SAME_MOVEMENT_CLASS.get(self.getClass())) {
+            BlockState state = this.getBlockState();
+            if (state.hasProperty(SawBlock.AXIS_ALONG_FIRST_COORDINATE)) {
+                boolean alongX = !state.getValue(SawBlock.AXIS_ALONG_FIRST_COORDINATE);
+                boolean neg = this.getSpeed() < 0;
+                if (alongX) {
+                    return neg ? CLT$VEC_NEG_X : CLT$VEC_POS_X;
+                }
+                return neg ? CLT$VEC_POS_Z : CLT$VEC_NEG_Z;
+            }
+        }
+        return original.call(self);
     }
 
     @Inject(method = "start", remap = false, at = @At("HEAD"))
@@ -145,27 +206,33 @@ public abstract class SawLazyTickMixin extends KineticBlockEntity implements ISm
         createLazyTick$wakeForInput();
     }
 
-    @Inject(method = "tick", remap = false, at = @At(
-            value = "INVOKE",
-            target = "Lcom/simibubi/create/content/kinetics/saw/SawBlockEntity;getItemMovementVec()Lnet/minecraft/world/phys/Vec3;"), cancellable = true)
-    public void createLazyTick$gateBlockedOutputRetry(CallbackInfo ci) {
-        if (!ServerConfig.getEnableLazyTick() || !ServerConfig.getEnableLazySaw()) return;
-        if (level == null || level.isClientSide) return;
-
-        // 到达此处代表 Create 已完成加工倒计时，正准备输出或抛出产物。
-        // 尚未阻塞时第一次必须放行；失败后由 onOutputFail 逐步增加下一次重试间隔。
-        if (inventory.remainingTime > 0) {
+    @WrapOperation(
+            method = "tick",
+            at = @At(
+                    value = "FIELD",
+                    target = "Lcom/simibubi/create/content/processing/recipe/ProcessingInventory;remainingTime:F",
+                    opcode = Opcodes.GETFIELD,
+                    ordinal = 4
+            ),
+            remap = false
+    )
+    private float createLazyTick$gateBlockedOutputRetry(ProcessingInventory inv, Operation<Float> original) {
+        float rem = original.call(inv);
+        if (!ServerConfig.getEnableLazyTick() || !ServerConfig.getEnableLazySaw()) {
+            return rem;
+        }
+        if (level == null || level.isClientSide) {
+            return rem;
+        }
+        if (rem > 0) {
             createLazyTick$sawTick = 0;
             createLazyTick$allowNextOutputAttempt = true;
-            return;
+            return rem;
         }
-        if (inventory.isEmpty()) {
+        if (clt$isInventoryEmpty()) {
             createLazyTick$sawTick = 0;
-            return;
+            return rem;
         }
-
-        // A completed processing batch may export once immediately; only a confirmed unchanged
-        // export enters the bounded retry policy below.
         if (createLazyTick$allowNextOutputAttempt) {
             createLazyTick$allowNextOutputAttempt = false;
             createLazyTick$sawTick = 0;
@@ -173,12 +240,9 @@ public abstract class SawLazyTickMixin extends KineticBlockEntity implements ISm
             if (ServerConfig.getEnableDebugLog()) {
                 DiagnosticLog.saw(DiagnosticLog.Event.SAW_OUTPUT_ATTEMPT, "pos=" + worldPosition.toShortString() + " kind=initial");
             }
-            return;
+            return rem;
         }
-
         createLazyTick$sawTick++;
-
-        // 已确认处于输出重试状态时，使用受配置上限约束的退避轮询。
         int retryInterval = this.createLazyTick$getCurrentSuperTick();
         if (!this.createLazyTick$isDelayForced()) {
             int minimum = ServerConfig.getSawBlockedOutputRetryMin();
@@ -192,16 +256,15 @@ public abstract class SawLazyTickMixin extends KineticBlockEntity implements ISm
         if (createLazyTick$sawTick < retryInterval) {
             // Create has already decremented the timer. Keep the completed output pending,
             // rather than leaving -1 (Create's unstarted sentinel) on a slow saw.
-            inventory.remainingTime = 0;
-            ci.cancel();
-        } else {
-            // 放行一次实际重试；只有 RETURN 仍未产生库存变化时才增长退避。
-            createLazyTick$sawTick = 0;
-            createLazyTick$outputAttempted = true;
-            if (ServerConfig.getEnableDebugLog()) {
-                DiagnosticLog.saw(DiagnosticLog.Event.SAW_OUTPUT_ATTEMPT, "pos=" + worldPosition.toShortString() + " kind=retry");
-            }
+            inv.remainingTime = 0;
+            return 1.0f;
         }
+        createLazyTick$sawTick = 0;
+        createLazyTick$outputAttempted = true;
+        if (ServerConfig.getEnableDebugLog()) {
+            DiagnosticLog.saw(DiagnosticLog.Event.SAW_OUTPUT_ATTEMPT, "pos=" + worldPosition.toShortString() + " kind=retry");
+        }
+        return rem;
     }
 
     @Inject(method = "tick", remap = false, at = @At(
@@ -228,7 +291,7 @@ public abstract class SawLazyTickMixin extends KineticBlockEntity implements ISm
         if (!ServerConfig.getEnableLazyTick() || !ServerConfig.getEnableLazySaw()) return;
         if (level == null || level.isClientSide) return;
 
-        if (createLazyTick$outputAttempted && inventory.remainingTime == 0 && !inventory.isEmpty()
+        if (createLazyTick$outputAttempted && inventory.remainingTime == 0 && !clt$isInventoryEmpty()
                 && !createLazyTick$inventoryChanged)
             createLazyTick$applyBackoff();
     }
