@@ -27,7 +27,7 @@ public class NetworkSyncHelper {
             int maxDelayTick,
             BlockEntity blockEntity
     ) {
-        if (level == null || level.isClientSide) return;
+        if (level == null || level.isClientSide || !ClockSyncPacket.hasPendingRequests()) return;
 
         ClientData data = ClockSyncPacket.takePendingRequest(level.dimension().location().toString(), pos);
         if (data == null) return;

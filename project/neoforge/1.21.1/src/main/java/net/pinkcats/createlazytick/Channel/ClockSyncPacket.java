@@ -76,29 +76,41 @@ public class ClockSyncPacket implements CustomPacketPayload {
     public void handle(IPayloadContext ctx) {
 
         Player player = ctx.player();//<-
-        if (!(player instanceof ServerPlayer serverPlayer) || !isQuery) return;
+        if (!(player instanceof ServerPlayer serverPlayer)) return;
 
         // Move to Main loop
         ctx.enqueueWork(() -> {
             // 查询模式
-            Level level = serverPlayer.level();
-            if (serverPlayer.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= 4096
-                    && level.isLoaded(pos)) {
-                BlockEntity blockEntity = level.getBlockEntity(pos);
-                if (LazyTickTooltipWhiteList.getByEntity(blockEntity) != null) {
-                    ISmartBlockEntityControl control = blockEntity instanceof ISmartBlockEntityControl smart
-                            ? smart
-                            : SmartLazyTickStateHelper.control(blockEntity);
-                    if (control != null) {
-                        CLTChannel.sendToPlayer(new LazyTickStatePacket(level.dimension().location().toString(),
-                                pos, control.createLazyTick$getDisplayState()), serverPlayer);
+            if (isQuery) {
+                Level level = serverPlayer.level();
+                if (serverPlayer.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) <= 4096
+                        && level.isLoaded(pos)) {
+                    BlockEntity blockEntity = level.getBlockEntity(pos);
+                    if (LazyTickTooltipWhiteList.getByEntity(blockEntity) != null) {
+                        ISmartBlockEntityControl control = blockEntity instanceof ISmartBlockEntityControl smart
+                                ? smart
+                                : SmartLazyTickStateHelper.control(blockEntity);
+                        if (control != null) {
+                            CLTChannel.sendToPlayer(new LazyTickStatePacket(level.dimension().location().toString(),
+                                    pos, control.createLazyTick$getDisplayState()), serverPlayer);
+                        }
                     }
                 }
+                return;
             }
+
+            enqueuePendingRequest(new ClientData(extraData, dimension, pos));
         });
     }
 
+    public static boolean hasPendingRequests() {
+        return pendingRequestCount > 0;
+    }
+
     public static ClientData takePendingRequest(String dimension, BlockPos pos) {
+        if (pendingRequestCount <= 0) {
+            return null;
+        }
         RequestTarget target = new RequestTarget(dimension, pos.immutable());
         LinkedHashMap<Integer, ClientData> requests = PENDING_REQUESTS.get(target);
         if (requests == null || requests.isEmpty()) {

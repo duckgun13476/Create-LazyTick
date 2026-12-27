@@ -7,28 +7,53 @@ import com.simibubi.create.content.kinetics.belt.transport.TransportedItemStack;
 import com.simibubi.create.foundation.advancement.AllAdvancements;
 import com.simibubi.create.foundation.blockEntity.SmartBlockEntity;
 import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
+import com.simibubi.create.foundation.blockEntity.behaviour.fluid.SmartFluidTankBehaviour;
 import com.simibubi.create.foundation.utility.BlockHelper;
 import net.createmod.catnip.math.VecHelper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.pinkcats.createlazytick.config.ServerConfig;
+import net.pinkcats.createlazytick.bridge.Create.ICltCustomTick;
+import net.pinkcats.createlazytick.bridge.Create.ICltIdleCheck;
+import net.pinkcats.createlazytick.bridge.Create.ICltSleepable;
+import net.pinkcats.createlazytick.bridge.Create.ICltSmartInitialized;
 import net.pinkcats.createlazytick.bridge.Create.ISmartBlockEntityControl;
 import net.pinkcats.createlazytick.helper.util.LazyTickLogic;
 import net.pinkcats.createlazytick.helper.NetworkSyncHelper;
 import net.pinkcats.createlazytick.helper.util.SmartLazyTickStateHelper;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(value = ItemDrainBlockEntity.class,remap = false)
-public abstract class ItemDrainLazyTickMixin extends SmartBlockEntity {
+public abstract class ItemDrainLazyTickMixin extends SmartBlockEntity implements ICltSleepable, ICltCustomTick {
+
+    @Unique
+    private static final ClassValue<Boolean> CLT$SAME_TICK_CLASS = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            try {
+                return type.getMethod("tick").getDeclaringClass() == ItemDrainBlockEntity.class;
+            } catch (NoSuchMethodException e) {
+                return Boolean.FALSE;
+            }
+        }
+    };
+
+    @Shadow(remap = false)
+    SmartFluidTankBehaviour internalTank;
+
+    @Shadow(remap = false)
+    TransportedItemStack heldItem;
+
+    @Shadow(remap = false)
+    protected int processingTicks;
 
     // 当前实际生效的冷却倒计时
     @Unique
@@ -38,25 +63,36 @@ public abstract class ItemDrainLazyTickMixin extends SmartBlockEntity {
         super(type, pos, state);
     }
 
-    @Inject(method = "tick", at = @At(value = "INVOKE", target = "Lcom/simibubi/create/foundation/blockEntity/SmartBlockEntity;tick()V", shift = At.Shift.AFTER), cancellable = true, remap = false)
-    public void optimizedTick(CallbackInfo ci) {
+    @Override
+    public boolean clt$trySkipServerTick(Level level, BlockPos pos, BlockState state) {
+        if (!ServerConfig.getEnableLazyItemDrain() || !((ICltSmartInitialized) this).clt$isInitialized()) {
+            return false;
+        }
+        if (this.heldItem != null || this.processingTicks != 0) {
+            return false;
+        }
+        return !(this.internalTank instanceof ICltIdleCheck idle) || idle.clt$isIdle();
+    }
 
-        if (!ServerConfig.getEnableLazyTick() || !ServerConfig.getEnableLazyItemDrain()) {
-            return;
+    @Override
+    public boolean clt$tryCustomTick() {
+        if (!ServerConfig.getEnableLazyTick()
+                || !ServerConfig.getEnableLazyItemDrain()
+                || !CLT$SAME_TICK_CLASS.get(this.getClass())) {
+            return false;
         }
 
-        ISmartBlockEntityControl control = SmartLazyTickStateHelper.control(this);
+        super.tick();
+
+        ISmartBlockEntityControl control = ((Object) this instanceof ISmartBlockEntityControl smart)
+                ? smart
+                : SmartLazyTickStateHelper.control(this);
         if (control == null) {
-            ci.cancel();
-            return;
+            return true;
         }
 
         NetworkSyncHelper.createLazyTick$syncPacketData(control,
                 this.level, this.worldPosition, control.createLazyTick$getCurrentSuperTick(), ServerConfig.getItemDrainDelayMax(), this);
-
-        /*if(!level.isClientSide()) {
-            System.out.println("ItemDrain:" + createLazyTick$itemDrainTick + "|" + control.createLazyTick$getLazyTickInterval());
-        }*/
 
         ItemDrainAccessor accessor = (ItemDrainAccessor) this;
         TransportedItemStack heldItem = accessor.getHeldItem();
@@ -64,59 +100,45 @@ public abstract class ItemDrainLazyTickMixin extends SmartBlockEntity {
 
         if (heldItem == null) {
             accessor.setProcessingTicks(0);
-            createLazyTick$resetDelayTick(); // 重置等待时间
-            ci.cancel();
-            return;
+            createLazyTick$resetDelayTick();
+            return true;
         }
 
-        // 无论是物品输出堵塞还是流体倾倒堵塞，有冷却就跳过
         createLazyTick$itemDrainTick++;
         if (createLazyTick$itemDrainTick < control.createLazyTick$getCurrentSuperTick()) {
-            ci.cancel();
-            return;
+            return true;
         }
         createLazyTick$itemDrainTick = 0;
-        // ----------------
 
         boolean onClient = level != null && level.isClientSide && !isVirtual();
 
         if (level == null) {
-            ci.cancel();
-            return;
+            return true;
         }
 
-        // 如果需要处理倒水(>0)
         if (processingTicks > 0) {
             heldItem.prevBeltPosition = .5f;
             boolean wasAtBeginning = processingTicks == ItemDrainBlockEntity.FILLING_TIME;
             if (!onClient) {
-
                 int interval = control.createLazyTick$getCurrentSuperTick();
                 boolean success = createLazyTick$performLazyDrain(accessor, interval);
 
-                // 1. 如果处理中断 (返回 false)，直接退出
                 if (!success) {
                     accessor.setProcessingTicks(0);
                     notifyUpdate();
-                    ci.cancel();
-                    return;
+                    return true;
                 }
 
-                // 2. 处理虽然成功，但储量满了 (Ticks 回到 20)
                 if (accessor.getProcessingTicks() == ItemDrainBlockEntity.FILLING_TIME) {
-                    createLazyTick$applyBackoff(); // 应用退避
-                    ci.cancel();
-                    return;
+                    createLazyTick$applyBackoff();
+                    return true;
                 }
 
-                // 检查是否还没倒完 (Ticks > 0)
-                // 如果 == 0,则倒完了,直接向下进入位移逻辑
                 if (accessor.getProcessingTicks() > 0) {
                     createLazyTick$resetDelayTick();
                     if (wasAtBeginning != (accessor.getProcessingTicks() == ItemDrainBlockEntity.FILLING_TIME))
                         this.sendData();
-                    ci.cancel();
-                    return;
+                    return true;
                 }
             }
 
@@ -125,12 +147,9 @@ public abstract class ItemDrainLazyTickMixin extends SmartBlockEntity {
             if (wasAtBeginning != (accessor.getProcessingTicks() == ItemDrainBlockEntity.FILLING_TIME))
                 this.sendData();
 
-            ci.cancel();
-            return;
+            return true;
         }
 
-
-        //original method
         heldItem.prevBeltPosition = heldItem.beltPosition;
         heldItem.prevSideOffset = heldItem.sideOffset;
 
@@ -142,10 +161,8 @@ public abstract class ItemDrainLazyTickMixin extends SmartBlockEntity {
         boolean crossingCenter = heldItem.beltPosition < 0.5f && targetPos >= 0.5f;
 
         if (crossingCenter && GenericItemEmptying.canItemBeEmptied(level, heldItem.stack)) {
-            // 流体桶且正要经过中间 -> 设置为0.5,处理倒液体
             heldItem.beltPosition = 0.5f;
         } else {
-            // 废料/已处理 -> 完全位移补偿
             heldItem.beltPosition = targetPos;
         }
 
@@ -153,8 +170,7 @@ public abstract class ItemDrainLazyTickMixin extends SmartBlockEntity {
             heldItem.beltPosition = 1;
 
             if (onClient) {
-                ci.cancel();
-                return;
+                return true;
             }
 
             Direction side = heldItem.insertedFrom;
@@ -168,19 +184,12 @@ public abstract class ItemDrainLazyTickMixin extends SmartBlockEntity {
                     else
                         heldItem.stack = tryExportingToBeltFunnel;
                     notifyUpdate();
-
-                    // 成功部分输出,重置冷却逻辑
                     createLazyTick$resetDelayTick();
-
-                    ci.cancel();
-                    return;
+                    return true;
                 }
                 if (!tryExportingToBeltFunnel.isEmpty()) {
-
-                    createLazyTick$applyBackoff(); // 漏斗阻塞,应用退避
-                    ci.cancel();
-                    return;
-
+                    createLazyTick$applyBackoff();
+                    return true;
                 }
             }
 
@@ -205,23 +214,18 @@ public abstract class ItemDrainLazyTickMixin extends SmartBlockEntity {
 
                     accessor.setHeldItem(null);
                     notifyUpdate();
-
-                    // 成功抛出物品,重置
                     createLazyTick$resetDelayTick();
                 } else {
-                    createLazyTick$applyBackoff(); // 物理(其他类别方块)阻塞,应用退避
+                    createLazyTick$applyBackoff();
                 }
-                ci.cancel();
-                return;
+                return true;
             }
 
             if (!directBeltInputBehaviour.canInsertFromSide(side)) {
-                createLazyTick$applyBackoff(); // 接口拒绝,应用退避
-                ci.cancel();
-                return;
+                createLazyTick$applyBackoff();
+                return true;
             }
 
-            // 核心卡顿点?
             ItemStack returned = directBeltInputBehaviour.handleInsertion(heldItem.copy(), side, false);
 
             if (returned.isEmpty()) {
@@ -229,57 +233,41 @@ public abstract class ItemDrainLazyTickMixin extends SmartBlockEntity {
                     award(AllAdvancements.CHAINED_DRAIN);
                 accessor.setHeldItem(null);
                 notifyUpdate();
-
-                // 完全成功(物品没了),重置
                 createLazyTick$resetDelayTick();
-
-                ci.cancel();
-                return;
+                return true;
             }
 
-            // 完全失败检测(物品数量数量没变)
             if (returned.getCount() == heldItem.stack.getCount()) {
-                createLazyTick$applyBackoff(); // 插入失败,懒加载
-                ci.cancel();
-                return;
+                createLazyTick$applyBackoff();
+                return true;
             }
 
-            // 部分插入成功(数量变化)
-            if (returned.getCount() != heldItem.stack.getCount()) {
-                heldItem.stack = returned;
-                notifyUpdate();
-
-                //能够正常运行,正常加载
-                createLazyTick$resetDelayTick();
-
-                ci.cancel();
-                return;
-            }
-
-            ci.cancel();
-            return;
+            heldItem.stack = returned;
+            notifyUpdate();
+            createLazyTick$resetDelayTick();
+            return true;
         }
 
         if (heldItem.prevBeltPosition < .5f && heldItem.beltPosition >= .5f) {
             if (!GenericItemEmptying.canItemBeEmptied(level, heldItem.stack)) {
-                ci.cancel();
-                return;
+                return true;
             }
             heldItem.beltPosition = .5f;
             if (onClient) {
-                ci.cancel();
-                return;
+                return true;
             }
             accessor.setProcessingTicks(ItemDrainBlockEntity.FILLING_TIME);
             this.sendData();
         }
 
-        ci.cancel();
+        return true;
     }
 
     @Unique
     private void createLazyTick$applyBackoff() {
-        ISmartBlockEntityControl control = SmartLazyTickStateHelper.control(this);
+        ISmartBlockEntityControl control = ((Object) this instanceof ISmartBlockEntityControl smart)
+                ? smart
+                : SmartLazyTickStateHelper.control(this);
         if (control == null) {
             return;
         }
@@ -294,7 +282,9 @@ public abstract class ItemDrainLazyTickMixin extends SmartBlockEntity {
 
     @Unique
     private void createLazyTick$resetDelayTick() {
-        ISmartBlockEntityControl control = SmartLazyTickStateHelper.control(this);
+        ISmartBlockEntityControl control = ((Object) this instanceof ISmartBlockEntityControl smart)
+                ? smart
+                : SmartLazyTickStateHelper.control(this);
         if (control == null) {
             return;
         }

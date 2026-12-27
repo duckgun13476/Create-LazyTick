@@ -47,8 +47,11 @@ public enum LazyTickTooltipWhiteList {
         this.type = type;
     }
 
+    private static final LazyTickTooltipWhiteList[] VALUES = values();
+
     public static LazyTickTooltipWhiteList getByEntity(Object be) {
-        for (LazyTickTooltipWhiteList entry : values()) {
+        if (be == null) return null;
+        for (LazyTickTooltipWhiteList entry : VALUES) {
             if (entry.targetClass.isInstance(be)) {
                 return entry;
             }

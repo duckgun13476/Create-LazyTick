@@ -1,5 +1,7 @@
 package net.pinkcats.createlazytick.mixin.OptElement.saw;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.simibubi.create.AllRecipeTypes;
 import com.simibubi.create.content.kinetics.base.BlockBreakingKineticBlockEntity;
 import com.simibubi.create.content.kinetics.saw.SawBlock;
@@ -22,7 +24,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Redirect;
 
 import javax.annotation.ParametersAreNonnullByDefault;
 import java.util.*;
@@ -49,7 +50,7 @@ public class SawRecipeMixin extends BlockBreakingKineticBlockEntity {
      * Create Central Kitchen's dynamic Cutting Board conversion) receive a fresh,
      * mutable result list on every invocation.
      */
-    @Redirect(
+    @WrapOperation(
             method = "getRecipes",
             at = @At(
                     value = "INVOKE",
@@ -59,12 +60,13 @@ public class SawRecipeMixin extends BlockBreakingKineticBlockEntity {
     )
     private List<RecipeHolder<? extends Recipe<?>>> createLazyTick$getCachedCuttingCandidates(
             Object cacheKey, net.minecraft.world.level.Level recipeLevel,
-            Predicate<RecipeHolder<? extends Recipe<?>>> recipeTypes) {
+            Predicate<RecipeHolder<? extends Recipe<?>>> recipeTypes,
+            Operation<List<RecipeHolder<? extends Recipe<?>>>> original) {
         if (!ServerConfig.getEnableLazyTick() || !ServerConfig.getEnableCacheSaw()) {
             if (ServerConfig.getEnableDebugLog()) {
                 DiagnosticLog.saw(DiagnosticLog.Event.SAW_CACHE_BYPASS, "pos=" + worldPosition.toShortString() + " reason=disabled");
             }
-            return RecipeFinder.get(cacheKey, recipeLevel, recipeTypes);
+            return original.call(cacheKey, recipeLevel, recipeTypes);
         }
         if (IsServerReload) {
             createLazyTick$ClearCache();
@@ -76,9 +78,9 @@ public class SawRecipeMixin extends BlockBreakingKineticBlockEntity {
                 DiagnosticLog.saw(DiagnosticLog.Event.SAW_CACHE_BYPASS,
                         "pos=" + worldPosition.toShortString() + " reason=" + (input.isEmpty() ? "empty" : "sequenced"));
             }
-            return RecipeFinder.get(cacheKey, recipeLevel, recipeTypes);
+            return original.call(cacheKey, recipeLevel, recipeTypes);
         }
-        return createLazyTick$getRecipeCache(input, cacheKey, recipeLevel, recipeTypes);
+        return createLazyTick$getRecipeCache(input, cacheKey, recipeLevel, recipeTypes, original);
     }
 
     @Override
@@ -97,7 +99,8 @@ public class SawRecipeMixin extends BlockBreakingKineticBlockEntity {
     @Unique
     private List<RecipeHolder<? extends Recipe<?>>> createLazyTick$getRecipeCache(
             ItemStack itemStack, Object cacheKey, net.minecraft.world.level.Level recipeLevel,
-            Predicate<RecipeHolder<? extends Recipe<?>>> recipeTypes) {
+            Predicate<RecipeHolder<? extends Recipe<?>>> recipeTypes,
+            Operation<List<RecipeHolder<? extends Recipe<?>>>> original) {
 
         // check cache if it has then return
         if (createLazyTick$recipeCache.containsKey(itemStack.getItem())) {
@@ -113,7 +116,7 @@ public class SawRecipeMixin extends BlockBreakingKineticBlockEntity {
             DiagnosticLog.saw(DiagnosticLog.Event.SAW_CACHE_MISS, "pos=" + worldPosition.toShortString() + " components=" + hasTag);
         }
         //System.out.println("not use cache "+itemStack+createLazyTick$recipeCache.size());
-        List<RecipeHolder<? extends Recipe<?>>> startedSearch = RecipeFinder.get(cacheKey, recipeLevel, recipeTypes);
+        List<RecipeHolder<? extends Recipe<?>>> startedSearch = original.call(cacheKey, recipeLevel, recipeTypes);
 
         List<RecipeHolder<? extends Recipe<?>>> recipes = startedSearch.stream()
                 .filter(RecipeConditions.firstIngredientMatches(inventory.getStackInSlot(0)))

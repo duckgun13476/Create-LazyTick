@@ -3,6 +3,8 @@ package net.pinkcats.createlazytick.mixin.Create;
 import net.pinkcats.createlazytick.helper.ClockDisplayState;
 
 import com.simibubi.create.foundation.blockEntity.SmartBlockEntity;
+import com.simibubi.create.foundation.blockEntity.behaviour.BehaviourType;
+import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
 import net.minecraft.Util;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
@@ -12,22 +14,197 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
+import net.pinkcats.createlazytick.bridge.Create.ICltCustomBehaviourTick;
+import net.pinkcats.createlazytick.bridge.Create.ICltCustomTick;
+import net.pinkcats.createlazytick.bridge.Create.ICltParkable;
+import net.pinkcats.createlazytick.bridge.Create.ICltSmartDispatch;
+import net.pinkcats.createlazytick.bridge.Create.ICltSmartInitialized;
 import net.pinkcats.createlazytick.bridge.Create.ISmartBlockEntityControl;
+import net.pinkcats.createlazytick.config.ServerConfig;
 import net.pinkcats.createlazytick.helper.util.LazyTickLogic;
 import net.pinkcats.createlazytick.helper.tooltip.LazyTickTier;
 import net.pinkcats.createlazytick.helper.tooltip.LazyTickTooltipWhiteList;
 import net.pinkcats.createlazytick.manager.ForcedActiveManager;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
+import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.util.ArrayList;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 @Mixin(value = SmartBlockEntity.class,remap = false)
-public abstract class SmartBlockEntityControlMixin extends BlockEntity implements ISmartBlockEntityControl {
+public abstract class SmartBlockEntityControlMixin extends BlockEntity implements ISmartBlockEntityControl, ICltSmartInitialized, ICltSmartDispatch {
+
+    @Unique
+    private byte clt$outerDispatchMask;
+
+    @Override
+    public byte clt$getOuterDispatchMask() {
+        byte mask = this.clt$outerDispatchMask;
+        if (mask != 0) {
+            return mask;
+        }
+        mask = (byte) 0x80;
+        if (this instanceof ICltParkable) {
+            mask |= 1;
+        }
+        if (this instanceof ICltCustomTick) {
+            mask |= 2;
+        }
+        this.clt$outerDispatchMask = mask;
+        return mask;
+    }
+
+    @Shadow(remap = false)
+    private boolean initialized;
+
+    @Override
+    public boolean clt$isInitialized() {
+        return this.initialized;
+    }
+
+    @Shadow(remap = false)
+    private Map<BehaviourType<?>, BlockEntityBehaviour> behaviours;
+
+    @Unique
+    private static final BlockEntityBehaviour[] CLT$EMPTY_BEHAVIOURS = new BlockEntityBehaviour[0];
+
+    @Unique
+    private static final ClassValue<Boolean> CLT$BEHAVIOUR_NEEDS_TICK = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            try {
+                if (type.getMethod("tick").getDeclaringClass() != BlockEntityBehaviour.class) {
+                    return Boolean.TRUE;
+                }
+                if (type.getMethod("lazyTick").getDeclaringClass() != BlockEntityBehaviour.class) {
+                    return Boolean.TRUE;
+                }
+                return Boolean.FALSE;
+            } catch (NoSuchMethodException e) {
+                return Boolean.TRUE;
+            }
+        }
+    };
+
+    @Unique private BlockEntityBehaviour[] clt$tickableBehaviours = null;
+    @Unique private ICltCustomBehaviourTick[] clt$customTickBehaviours = null;
+    @Unique private boolean clt$emptyBehaviours;
+
+    @Unique
+    private BlockEntityBehaviour[] clt$rebuildTickableBehaviours() {
+        int currentSize = this.behaviours.size();
+        if (currentSize == 0) {
+            this.clt$tickableBehaviours = CLT$EMPTY_BEHAVIOURS;
+            this.clt$customTickBehaviours = null;
+            this.clt$emptyBehaviours = true;
+            return CLT$EMPTY_BEHAVIOURS;
+        }
+        // Avoid a builder and its backing array for the common singleton case.
+        BlockEntityBehaviour first = null;
+        ArrayList<BlockEntityBehaviour> tickable = null;
+        for (BlockEntityBehaviour b : this.behaviours.values()) {
+            if (b == null || !CLT$BEHAVIOUR_NEEDS_TICK.get(b.getClass())) continue;
+            if (first == null) {
+                first = b;
+                continue;
+            }
+            if (tickable == null) {
+                tickable = new ArrayList<>(currentSize);
+                tickable.add(first);
+            }
+            tickable.add(b);
+        }
+        if (first == null) {
+            this.clt$tickableBehaviours = CLT$EMPTY_BEHAVIOURS;
+            this.clt$customTickBehaviours = null;
+            this.clt$emptyBehaviours = true;
+            return CLT$EMPTY_BEHAVIOURS;
+        }
+        BlockEntityBehaviour[] arr = tickable == null
+                ? new BlockEntityBehaviour[] { first }
+                : tickable.toArray(CLT$EMPTY_BEHAVIOURS);
+        ICltCustomBehaviourTick[] customArr = null;
+        for (int i = 0; i < arr.length; i++) {
+            if (arr[i] instanceof ICltCustomBehaviourTick custom) {
+                if (customArr == null) {
+                    customArr = new ICltCustomBehaviourTick[arr.length];
+                }
+                customArr[i] = custom;
+            }
+        }
+        this.clt$tickableBehaviours = arr;
+        this.clt$customTickBehaviours = customArr;
+        this.clt$emptyBehaviours = false;
+        return arr;
+    }
+
+    @WrapWithCondition(
+            method = "tick",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/simibubi/create/foundation/blockEntity/SmartBlockEntity;forEachBehaviour(Ljava/util/function/Consumer;)V"
+            ),
+            remap = false
+    )
+    private boolean clt$fastTickBehaviours(SmartBlockEntity self, Consumer<BlockEntityBehaviour> action) {
+        if (!net.pinkcats.createlazytick.config.AblationFlags.ENABLE_BEHAVIOURS || !ServerConfig.getEnableLazyTick()) {
+            return true;
+        }
+        BlockEntityBehaviour[] arr = this.clt$tickableBehaviours;
+        if (arr == null) {
+            arr = this.clt$rebuildTickableBehaviours();
+        }
+        int len = arr.length;
+        if (len == 0) return false;
+        ICltCustomBehaviourTick[] customArr = this.clt$customTickBehaviours;
+        if (customArr == null) {
+            for (int i = 0; i < len; i++) {
+                arr[i].tick();
+            }
+            return false;
+        }
+        for (int i = 0; i < len; i++) {
+            ICltCustomBehaviourTick custom = customArr[i];
+            if (custom != null && custom.clt$tryCustomBehaviourTick()) {
+                continue;
+            }
+            arr[i].tick();
+        }
+        return false;
+    }
+
+    @Override
+    public boolean clt$hasEmptyTickableBehaviours() {
+        return this.clt$emptyBehaviours;
+    }
+
+    @Inject(method = "attachBehaviourLate", at = @At("RETURN"), remap = false)
+    private void clt$onAttachBehaviourLate(BlockEntityBehaviour behaviour, CallbackInfo ci) {
+        this.clt$tickableBehaviours = null;
+        this.clt$customTickBehaviours = null;
+        this.clt$emptyBehaviours = false;
+        if (this instanceof ICltParkable parkable) {
+            parkable.clt$wakeTicker();
+        }
+    }
+
+    @Inject(method = "removeBehaviour", at = @At("RETURN"), remap = false)
+    private void clt$onRemoveBehaviour(BehaviourType<?> type, CallbackInfo ci) {
+        this.clt$tickableBehaviours = null;
+        this.clt$customTickBehaviours = null;
+        this.clt$emptyBehaviours = false;
+        if (this instanceof ICltParkable parkable) {
+            parkable.clt$wakeTicker();
+        }
+    }
 
     @Unique private String lazytick$ownerName = "";
     @Unique private UUID lazytick$ownerUUID = Util.NIL_UUID;
@@ -44,6 +221,12 @@ public abstract class SmartBlockEntityControlMixin extends BlockEntity implement
 
     @Inject(method = "initialize", at = @At("RETURN"), remap = false)
     private void lazytick$onInit(CallbackInfo ci) {
+        this.clt$tickableBehaviours = null;
+        this.clt$customTickBehaviours = null;
+        this.clt$emptyBehaviours = false;
+        if (this instanceof ICltParkable parkable) {
+            parkable.clt$wakeTicker();
+        }
         LazyTickTooltipWhiteList whiteItem = LazyTickTooltipWhiteList.getByEntity(this);
         if (whiteItem == null) return;
         /*System.out.println("[LazyTick Init] Pos: " + this.worldPosition +
@@ -54,8 +237,18 @@ public abstract class SmartBlockEntityControlMixin extends BlockEntity implement
         }
     }
 
+    @Inject(method = "onChunkUnloaded", at = @At("HEAD"), remap = false)
+    private void lazytick$onChunkUnloaded(CallbackInfo ci) {
+        if (this instanceof ICltParkable parkable) {
+            parkable.clt$clearParked();
+        }
+    }
+
     @Inject(method = "invalidate", at = @At("HEAD"), remap = false)
     private void lazytick$onInvalidate(CallbackInfo ci) {
+        if (this instanceof ICltParkable parkable) {
+            parkable.clt$clearParked();
+        }
         if (level == null || level.isClientSide) return;
 
         if (!level.isLoaded(this.worldPosition)) return;
@@ -110,6 +303,12 @@ public abstract class SmartBlockEntityControlMixin extends BlockEntity implement
     // disk -> Client
     @Inject(method = "read", at = @At("RETURN"))
     private void lazytick$readNBT(CompoundTag tag, HolderLookup.Provider registries, boolean clientPacket, CallbackInfo ci) {
+        this.clt$tickableBehaviours = null;
+        this.clt$customTickBehaviours = null;
+        this.clt$emptyBehaviours = false;
+        if (this instanceof ICltParkable parkable) {
+            parkable.clt$wakeTicker();
+        }
         //System.out.println("data read");
 
         if (tag.hasUUID("cltUUID")) {
