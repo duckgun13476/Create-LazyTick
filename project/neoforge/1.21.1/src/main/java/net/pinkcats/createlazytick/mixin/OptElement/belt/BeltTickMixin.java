@@ -6,6 +6,9 @@ import com.simibubi.create.content.kinetics.belt.BeltHelper;
 import com.simibubi.create.content.kinetics.belt.BeltSlope;
 import com.simibubi.create.content.kinetics.belt.behaviour.DirectBeltInputBehaviour;
 import com.simibubi.create.content.kinetics.belt.transport.*;
+import com.simibubi.create.content.kinetics.crusher.CrushingWheelControllerBlock;
+import com.simibubi.create.content.logistics.funnel.BeltFunnelBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
 import com.simibubi.create.foundation.utility.BlockHelper;
 import com.simibubi.create.foundation.utility.ServerSpeedProvider;
@@ -349,9 +352,18 @@ public class BeltTickMixin {
 
         // equal means belt is full Use backoff
         if (stop_count == count){
-                if (CLT$BeltSlideTick < ServerConfig.getBeltDelayMax()) {
-                    CLT$BeltSlideTick = CLT$BeltSlideTick + Math.max(1, CLT$BeltSlideTick / 10);
-                }
+            boolean feedingCrusher = false;
+            if (world != null && !items.isEmpty() && belt.beltLength > 0) {
+                int seg = Mth.clamp((int) Math.floor(items.get(0).beltPosition), 0, belt.beltLength - 1);
+                int nextSeg = Mth.clamp(seg + (beltMovementPositive ? 1 : -1), 0, belt.beltLength - 1);
+                feedingCrusher = clt$feedsCrusherAt(world, belt, seg)
+                        || (nextSeg != seg && clt$feedsCrusherAt(world, belt, nextSeg));
+            }
+            if (feedingCrusher) {
+                createLazyTick$resetDelayCounters();
+            } else if (CLT$BeltSlideTick < ServerConfig.getBeltDelayMax()) {
+                CLT$BeltSlideTick = CLT$BeltSlideTick + Math.max(1, CLT$BeltSlideTick / 10);
+            }
         }
 
         else {
@@ -366,6 +378,20 @@ public class BeltTickMixin {
         ci.cancel();
     }
 
+
+    @Unique
+    private static boolean clt$feedsCrusherAt(Level world, BeltBlockEntity belt, int seg) {
+        BlockPos abovePos = BeltHelper.getPositionForOffset(belt, seg).above();
+        BlockState aboveState = world.getBlockState(abovePos);
+        if (aboveState.getBlock() instanceof CrushingWheelControllerBlock) {
+            return true;
+        }
+        if (aboveState.getBlock() instanceof BeltFunnelBlock) {
+            Direction facing = aboveState.getValue(BeltFunnelBlock.HORIZONTAL_FACING);
+            return world.getBlockState(abovePos.relative(facing.getOpposite())).getBlock() instanceof CrushingWheelControllerBlock;
+        }
+        return false;
+    }
 
     @Unique
     private boolean createLazyTick$drainPendingTransfers(BeltBlockEntity belt, List<TransportedItemStack> toInsert,

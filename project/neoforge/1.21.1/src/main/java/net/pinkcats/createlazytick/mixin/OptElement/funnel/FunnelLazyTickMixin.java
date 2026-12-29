@@ -1,6 +1,7 @@
 package net.pinkcats.createlazytick.mixin.OptElement.funnel;
 
 import net.pinkcats.createlazytick.Gui.mes;
+import net.pinkcats.createlazytick.bridge.Create.CltHooks;
 import net.pinkcats.createlazytick.bridge.Create.ISmartBlockEntityControl;
 import net.pinkcats.createlazytick.config.ServerConfig;
 import net.pinkcats.createlazytick.bridge.Funnel;
@@ -27,6 +28,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -42,11 +44,64 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.lang.ref.WeakReference;
 import java.util.List;
 
 
 @Mixin(value = FunnelBlockEntity.class, remap = false)
-public abstract class FunnelLazyTickMixin extends SmartBlockEntity implements IHaveHoveringInformation {
+public abstract class FunnelLazyTickMixin extends SmartBlockEntity implements IHaveHoveringInformation, CltHooks.Sleepable, CltHooks.CustomTick {
+
+    @Unique
+    private static final ClassValue<Boolean> CLT$SAME_TICK_CLASS = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            try { return type.getMethod("tick").getDeclaringClass() == FunnelBlockEntity.class; }
+            catch (NoSuchMethodException e) { return Boolean.FALSE; }
+        }
+    };
+
+    @Unique private int clt$sleepTicksRemaining;
+    @Unique private boolean clt$sleepCountsDelay;
+    @Unique private BlockState clt$sleepBlockState;
+    @Unique private BlockPos clt$belowPos;
+    @Unique private WeakReference<BeltBlockEntity> clt$cachedBelowBelt;
+
+    @Override
+    public boolean clt$trySkipServerTick(Level level, BlockPos pos, BlockState state) {
+        if (!ServerConfig.getEnableLazyFunnel() || !((CltHooks.Smart) this).clt$isInitialized()) {
+            this.clt$sleepTicksRemaining = 0;
+            return false;
+        }
+        if (this.clt$sleepTicksRemaining > 0 && state == this.clt$sleepBlockState) {
+            this.clt$sleepTicksRemaining--;
+            if (this.clt$sleepCountsDelay) this.CLT$FunnelDelayTick++;
+            return true;
+        }
+        this.clt$sleepTicksRemaining = 0;
+        return false;
+    }
+
+    @Unique
+    private BeltBlockEntity clt$getBelowBelt() {
+        BlockPos below = clt$belowPos != null ? clt$belowPos : (clt$belowPos = worldPosition.below());
+        if (this.level != null && !this.level.isClientSide) {
+            WeakReference<BeltBlockEntity> ref = this.clt$cachedBelowBelt;
+            if (ref != null) {
+                BeltBlockEntity cached = ref.get();
+                if (cached != null && !cached.isRemoved() && !cached.isChunkUnloaded()
+                        && cached.getLevel() == this.level && below.equals(cached.getBlockPos())) {
+                    return cached;
+                }
+                this.clt$cachedBelowBelt = null;
+            }
+            BeltBlockEntity resolved = BeltHelper.getSegmentBE(this.level, below);
+            if (resolved != null && !resolved.isRemoved() && !resolved.isChunkUnloaded()) {
+                this.clt$cachedBelowBelt = new WeakReference<>(resolved);
+            }
+            return resolved;
+        }
+        return BeltHelper.getSegmentBE(this.level, below);
+    }
 
     @Shadow
     LerpedFloat flap;
@@ -116,8 +171,7 @@ public abstract class FunnelLazyTickMixin extends SmartBlockEntity implements IH
         BlockState state = getBlockState();
         if (!FunnelBlock.isFunnel(state))
             return Funnel.Mode.INVALID;
-        if (state.getOptionalValue(BlockStateProperties.POWERED)
-                .orElse(false))
+        if (state.hasProperty(BlockStateProperties.POWERED) && state.getValue(BlockStateProperties.POWERED))
             return Funnel.Mode.PAUSED;
         if (state.getBlock() instanceof BeltFunnelBlock) {
             BeltFunnelBlock.Shape shape = state.getValue(BeltFunnelBlock.SHAPE);
@@ -126,7 +180,7 @@ public abstract class FunnelLazyTickMixin extends SmartBlockEntity implements IH
             if (shape == BeltFunnelBlock.Shape.PUSHING)
                 return Funnel.Mode.PUSHING_TO_BELT;
 
-            BeltBlockEntity belt = BeltHelper.getSegmentBE(level, worldPosition.below());
+            BeltBlockEntity belt = clt$getBelowBelt();
             if (belt != null)
                 return belt.getMovementFacing() == state.getValue(BeltFunnelBlock.HORIZONTAL_FACING)
                         ? Funnel.Mode.PUSHING_TO_BELT
@@ -182,15 +236,15 @@ public abstract class FunnelLazyTickMixin extends SmartBlockEntity implements IH
 
 
 
-    @Inject(method = "tick" ,at=@At("HEAD" ),cancellable = true,remap = false)
-    public void tick(CallbackInfo ci) {
+    @Override
+    public boolean clt$tryCustomTick() {
 
-        if (!ServerConfig.getEnableLazyTick() || !ServerConfig.getEnableLazyFunnel()) {
-            return;
+        if (!ServerConfig.getEnableLazyTick() || !ServerConfig.getEnableLazyFunnel()
+                || !CLT$SAME_TICK_CLASS.get(this.getClass())) {
+            return false;
         }
         if (level == null) {
-            ci.cancel();
-            return;
+            return true;
         }
 
         ISmartBlockEntityControl control = SmartLazyTickStateHelper.control(this);
@@ -199,11 +253,14 @@ public abstract class FunnelLazyTickMixin extends SmartBlockEntity implements IH
                 createLazyTick$hasWarned = true;
                 mes.error(createLazyTick$buildIncompatibleSkipMessage());
             }
-            return;}
+            return false;}
 
 
         super.tick();
-        flap.tickChaser();
+        if (level.isClientSide) {
+            flap.tickChaser();
+            return true;
+        }
 
         NetworkSyncHelper.createLazyTick$syncPacketData(
                 control,
@@ -214,19 +271,16 @@ public abstract class FunnelLazyTickMixin extends SmartBlockEntity implements IH
                 this
         );
 
-        if (level.isClientSide) {
-            ci.cancel();
-            return;
-        }
-
         Funnel.Mode mode = determineCurrentMode();
 
         // Redstone resets the extraction cooldown
         if (mode == Funnel.Mode.PAUSED) {
             createLazyTick$resetDelayTick(control);
             createLazyTick$wasPaused = true;
-            ci.cancel();
-            return;
+            this.clt$sleepBlockState = this.getBlockState();
+            this.clt$sleepCountsDelay = false;
+            this.clt$sleepTicksRemaining = 20;
+            return true;
         }
         boolean justUnpaused = ServerConfig.getEnableFunnelOverclock()
             && createLazyTick$wasPaused
@@ -237,12 +291,25 @@ public abstract class FunnelLazyTickMixin extends SmartBlockEntity implements IH
                 activateExtractor();
             else
                 activateExtractingBeltFunnel();
-            ci.cancel();
-            return;
+            return true;
         }
         if (mode == Funnel.Mode.TAKING_FROM_BELT) {
-            ci.cancel();
-            return;
+            BlockState st = this.getBlockState();
+            if (st.getBlock() instanceof BeltFunnelBlock && st.getValue(BeltFunnelBlock.SHAPE) == BeltFunnelBlock.Shape.PULLING) {
+                this.clt$sleepBlockState = st;
+                this.clt$sleepCountsDelay = false;
+                this.clt$sleepTicksRemaining = 20;
+            }
+            return true;
+        }
+        if (mode == Funnel.Mode.COLLECT) {
+            BlockState st = this.getBlockState();
+            if (st.getBlock() instanceof FunnelBlock && !st.getValue(FunnelBlock.EXTRACTING)) {
+                this.clt$sleepBlockState = st;
+                this.clt$sleepCountsDelay = false;
+                this.clt$sleepTicksRemaining = 20;
+            }
+            return true;
         }
 
         // Read the actual cached extraction target, not unrelated neighboring blocks.
@@ -256,21 +323,28 @@ public abstract class FunnelLazyTickMixin extends SmartBlockEntity implements IH
             transferInterval = createLazyTick$dynamicInterval(control, transferInterval);
         }
         CLT$FunnelDelayTick++;
-        if ((mode == Funnel.Mode.EXTRACT || mode == Funnel.Mode.PUSHING_TO_BELT)
-                && inventory instanceof net.pinkcats.createlazytick.bridge.Create.IPortableInterfaceLease.Source source) {
+        boolean portableInterface = inventory instanceof net.pinkcats.createlazytick.bridge.Create.IPortableInterfaceLease.Source;
+        if (portableInterface && (mode == Funnel.Mode.EXTRACT || mode == Funnel.Mode.PUSHING_TO_BELT)) {
             int remaining = transferInterval - CLT$FunnelDelayTick;
-            source.createLazyTick$getLeaseOwner().createLazyTick$awaitFunnel(
-                    (FunnelBlockEntity) (Object) this, inventory, remaining);
+            ((net.pinkcats.createlazytick.bridge.Create.IPortableInterfaceLease.Source) inventory)
+                    .createLazyTick$getLeaseOwner().createLazyTick$awaitFunnel(
+                            (FunnelBlockEntity) (Object) this, inventory, remaining);
         }
         if (!deployerInput) {
             if (CLT$FunnelDelayTick < transferInterval) {
-                ci.cancel();
-                return;}
+                if (!portableInterface && (mode == Funnel.Mode.EXTRACT || mode == Funnel.Mode.PUSHING_TO_BELT)) {
+                    int remaining = transferInterval - CLT$FunnelDelayTick;
+                    if (remaining > 1) {
+                        this.clt$sleepBlockState = this.getBlockState();
+                        this.clt$sleepCountsDelay = true;
+                        this.clt$sleepTicksRemaining = remaining - 1;
+                    }
+                }
+                return true;}
 
         } else {
             if (CLT$FunnelDelayTick < AllConfigs.server().logistics.defaultExtractionTimer.get()) {
-                ci.cancel();
-                return;}
+                return true;}
         }
         CLT$FunnelDelayTick = 0;
 
@@ -286,7 +360,7 @@ public abstract class FunnelLazyTickMixin extends SmartBlockEntity implements IH
             activateExtractor();
         }
 
-        ci.cancel();
+        return true;
     }
 
     @Inject(method = "activateExtractingBeltFunnel" ,at=@At("HEAD" ),cancellable = true,remap = false)

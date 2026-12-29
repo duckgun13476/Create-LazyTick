@@ -5,6 +5,7 @@ import com.simibubi.create.content.kinetics.belt.behaviour.BeltProcessingBehavio
 import com.simibubi.create.content.kinetics.belt.behaviour.DirectBeltInputBehaviour;
 import com.simibubi.create.content.kinetics.belt.behaviour.TransportedItemStackHandlerBehaviour;
 import com.simibubi.create.content.kinetics.belt.transport.TransportedItemStack;
+import com.simibubi.create.content.kinetics.crusher.CrushingWheelControllerBlock;
 import com.simibubi.create.content.logistics.depot.DepotBehaviour;
 import com.simibubi.create.content.logistics.funnel.AbstractFunnelBlock;
 import com.simibubi.create.foundation.blockEntity.SmartBlockEntity;
@@ -82,6 +83,9 @@ public class DepotLazyTickMixin extends BlockEntityBehaviour {
 
     @Unique
     private int createLazyTick$DepotDelayTick = 0;
+
+    @Unique
+    private boolean clt$feedingCrusher = false;
 
     @Unique
     private static boolean createLazyTick$hasWarned = false;
@@ -172,6 +176,7 @@ public class DepotLazyTickMixin extends BlockEntityBehaviour {
 
 
         if (heldItem == null) {
+            this.clt$feedingCrusher = false;
             createLazyTick$resetDelayTick(control);
             ci.cancel();
             return;
@@ -209,7 +214,9 @@ public class DepotLazyTickMixin extends BlockEntityBehaviour {
         BeltProcessingBehaviour processingBehaviour =
                 BlockEntityBehaviour.get(world, pos.above(2), BeltProcessingBehaviour.TYPE);
         if (processingBehaviour == null) {
-            createLazyTick$applyBackoff(control);
+            if (!this.clt$feedingCrusher) {
+                createLazyTick$applyBackoff(control);
+            }
             ci.cancel();
             return;
         }
@@ -259,10 +266,14 @@ public class DepotLazyTickMixin extends BlockEntityBehaviour {
         BlockState funnel = getWorld().getBlockState(getPos().above());
         Direction funnelFacing = AbstractFunnelBlock.getFunnelFacing(funnel);
         if (funnelFacing == null || !canFunnelsPullFrom.test(funnelFacing.getOpposite())) {
+            this.clt$feedingCrusher = false;
             cir.setReturnValue(false);
             cir.cancel();
             return;
         }
+
+        boolean feedsCrusher = getWorld().getBlockState(getPos().above().relative(funnelFacing.getOpposite())).getBlock() instanceof CrushingWheelControllerBlock;
+        this.clt$feedingCrusher = feedsCrusher;
 
         for (int slot = 0; slot < processingOutputBuffer.getSlots(); slot++) {
             ItemStack previousItem = processingOutputBuffer.getStackInSlot(slot);
@@ -299,7 +310,7 @@ public class DepotLazyTickMixin extends BlockEntityBehaviour {
             return;
         }
 
-        if (afterInsert.getCount() != 0) {
+        if (afterInsert.getCount() != 0 && !feedsCrusher) {
             createLazyTick$applyBackoff(control);
         }
         else
