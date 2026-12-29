@@ -38,6 +38,10 @@ public class ClockSyncPacket implements CustomPacketPayload {
     private static final Map<RequestTarget, LinkedHashMap<Integer, ClientData>> PENDING_REQUESTS = new LinkedHashMap<>();
     private static int pendingRequestCount = 0;
 
+    public static boolean hasPendingRequests() {
+        return pendingRequestCount > 0;
+    }
+
     // 构造函数 1: 纯查询 (Tooltip 用)
     public ClockSyncPacket(BlockPos pos) {
         this.pos = pos;

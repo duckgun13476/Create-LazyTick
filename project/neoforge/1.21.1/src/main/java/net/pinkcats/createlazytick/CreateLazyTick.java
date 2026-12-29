@@ -18,6 +18,7 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
+import net.neoforged.fml.event.config.ModConfigEvent;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
@@ -76,6 +77,8 @@ public class CreateLazyTick {
         MenuInit.registerCommon();
 
         modEventBus.addListener(this::commonSetup);
+        modEventBus.addListener(this::onConfigLoad);
+        modEventBus.addListener(this::onConfigReload);
 
         NeoForge.EVENT_BUS.register(this);
 
@@ -90,6 +93,14 @@ public class CreateLazyTick {
 
 
     private void commonSetup(final FMLCommonSetupEvent event) {
+    }
+
+    private void onConfigLoad(final ModConfigEvent.Loading event) {
+        if (event.getConfig().getSpec() == ServerConfig.SPEC) ServerConfig.bake();
+    }
+
+    private void onConfigReload(final ModConfigEvent.Reloading event) {
+        if (event.getConfig().getSpec() == ServerConfig.SPEC) ServerConfig.bake();
     }
 
     @SubscribeEvent
@@ -119,6 +130,8 @@ public class CreateLazyTick {
 
     @SubscribeEvent
     public void onServerTick(ServerTickEvent.Pre event) {
+        ServerConfig.bake();
+        ServerConfig.setTicking(true);
         if (!IsServerReload) {
             return;
         }
@@ -127,6 +140,11 @@ public class CreateLazyTick {
             cacheReloadTick = 0;
             IsServerReload = false;
         }
+    }
+
+    @SubscribeEvent
+    public void onServerTickPost(ServerTickEvent.Post event) {
+        ServerConfig.setTicking(false);
     }
 
 
