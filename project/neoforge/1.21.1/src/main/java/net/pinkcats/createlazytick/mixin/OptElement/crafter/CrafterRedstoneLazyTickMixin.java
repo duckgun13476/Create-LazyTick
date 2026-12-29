@@ -1,5 +1,7 @@
 package net.pinkcats.createlazytick.mixin.OptElement.crafter;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.simibubi.create.content.kinetics.crafter.MechanicalCrafterBlockEntity;
 import com.simibubi.create.foundation.blockEntity.SmartBlockEntity;
 import net.minecraft.ChatFormatting;
@@ -8,6 +10,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
+import net.pinkcats.createlazytick.bridge.Create.CltHooks;
 import net.pinkcats.createlazytick.config.ServerConfig;
 import net.pinkcats.createlazytick.bridge.Create.ISmartBlockEntityControl;
 import net.pinkcats.createlazytick.helper.util.LazyTickLogic;
@@ -19,7 +22,6 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.ArrayList;
@@ -29,7 +31,10 @@ import static net.pinkcats.createlazytick.CreateLazyTick.IsServerReload;
 import static net.pinkcats.createlazytick.helper.extraDataTool.CrafterExtraDataTool.packCrafterData;
 //需要翻译文本
 @Mixin(value = MechanicalCrafterBlockEntity.class,remap = false)
-public abstract class CrafterRedstoneLazyTickMixin extends SmartBlockEntity implements ISmartBlockEntityControl {
+public abstract class CrafterRedstoneLazyTickMixin extends SmartBlockEntity implements ISmartBlockEntityControl, CltHooks.RedstoneWake {
+
+    @Unique private boolean lazytick$redstoneDirty = true;
+    @Override public void clt$markRedstoneDirty() { this.lazytick$redstoneDirty = true; }
 
     @Shadow(remap = false)
     protected boolean wasPoweredBefore;
@@ -123,7 +128,7 @@ public abstract class CrafterRedstoneLazyTickMixin extends SmartBlockEntity impl
     }
 
     // 仅针对MechanicalCrafterBlockEntity中的hasNeighborSignal的执行方法
-    @Redirect(
+    @WrapOperation(
             method = "tick",
             at = @At(
                     value = "INVOKE",
@@ -131,36 +136,34 @@ public abstract class CrafterRedstoneLazyTickMixin extends SmartBlockEntity impl
             ),
             remap = false
     )
-    private boolean lazytick$dynamicRedstoneCheck(Level level, BlockPos pos) {
+    private boolean lazytick$dynamicRedstoneCheck(Level level, BlockPos pos, Operation<Boolean> original) {
         if (!ServerConfig.getEnableLazyTick() || !ServerConfig.getEnableLazyCrafterRedstone() || level.isClientSide) {
-            // 如果是客户端/优化未开，直接返回原版逻辑（Level.hasNeighborSignal）
-            // 不要碰 redstoneTick/updateInterval
-            return level.hasNeighborSignal(pos);
+            return original.call(level, pos);
         }
 
-        // 在懒加载期间时,则返回独立缓存的信号状态
-        // 防止因 Mixin 跳过检测导致机器状态与真实信号不同步,进而引发每tick的极高频震荡(单独debug三秒给你刷几十上百KB)
-        int interval = this.createLazyTick$getCurrentSuperTick();
-        if (interval > 1) {
-            lazytick$redstoneTick++;
-            if (lazytick$redstoneTick < interval) {
+        if (!this.lazytick$redstoneDirty && !IsServerReload) {
+            int safety = this.createLazyTick$isDelayForced()
+                    ? this.createLazyTick$getCurrentSuperTick()
+                    : Math.max(200, ServerConfig.getCrafterRedstoneDelayMax());
+            if (safety > 1 && ++lazytick$redstoneTick < safety) {
                 return this.lazytick$cachedSignal;
             }
             lazytick$redstoneTick = 0;
+        } else {
+            this.lazytick$redstoneDirty = false;
+            this.lazytick$redstoneTick = 0;
         }
 
         long gameTime = level.getGameTime();
 
-        // 重载时,按照正常逻辑返回
         if (IsServerReload) {
             lazytick$lastActiveTime = gameTime;
             LazyTickLogic.setIntervalSafe(this,1);
             lazytick$redstoneTick = 0;
-            return level.hasNeighborSignal(pos);
+            return original.call(level, pos);
         }
 
-        // 执行正常返回逻辑并重置计时器(以及查看是否需要继续懒加载)
-        boolean realSignal = level.hasNeighborSignal(pos);
+        boolean realSignal = original.call(level, pos);
 
         // 更新独立缓存
         this.lazytick$cachedSignal = realSignal;

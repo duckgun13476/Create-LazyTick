@@ -52,7 +52,8 @@
     "OptElement.redstone.RedstoneLinkBlockMixin",
     "OptElement.saw.SawBlockUseMixin",
     "OptElement.saw.SawLazyTickMixin",
-    "OptElement.saw.SawRecipeMixin"
+    "OptElement.saw.SawRecipeMixin",
+    "OptElement.threshold.ThresholdSwitchOptMixin"
   ],
   "client": [
     "Create.Client.ChuteGoggleMixin",
