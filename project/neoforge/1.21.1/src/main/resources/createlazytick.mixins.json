@@ -40,6 +40,9 @@
     "OptElement.depot.DepotLazyTickMixin",
     "OptElement.fluid.FluidLazyTickMixin",
     "OptElement.fluid.FluidNetworkTransferSpeedMixin",
+    "OptElement.fluid.FluidTankOptMixin",
+    "OptElement.fluid.PumpBlockEntityAccessor",
+    "OptElement.fluid.PumpFluidTransferOptMixin",
     "OptElement.funnel.FunnelBlockUseMixin",
     "OptElement.funnel.FunnelLazyTickMixin",
     "OptElement.funnel.PortableItemHandlerLeaseMixin",
@@ -53,6 +56,7 @@
     "OptElement.saw.SawBlockUseMixin",
     "OptElement.saw.SawLazyTickMixin",
     "OptElement.saw.SawRecipeMixin",
+    "OptElement.steam.SteamEngineOptMixin",
     "OptElement.threshold.ThresholdSwitchOptMixin"
   ],
   "client": [
